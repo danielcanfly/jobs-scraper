@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.8.6 — 2026-12-02
+
+JobStreet's list API was gone, and the run said it had finished anyway.
+
+Fixed
+
+- **The JobStreet list is read through the GraphQL `jobSearchV7` operation on the website's own endpoint.** The REST list API the adapter used before (`/api/jobsearch/v5/search`) answers 403 for every request — and not just for this crawler: a real browser gets 403 too, and the website's own pages no longer call it. That is an upstream change, not a local block, so the REST path was replaced rather than retried. The GraphQL list answers 200, its page one returns the job ids in the same order the website's own page shows, and twelve consecutive requests produced no 429.
+- **The list request travels as GET, with `query` and `variables` in the query string.** The list page therefore keeps using `session.get(...)`: the 30/60/90s retry ladder and the frozen fake-session contract are unchanged by the move, and a fake session that only implements `.get()` still drives the whole ladder.
+- **The GraphQL filter carries its unit.** `listedAt` is `"7d"`, never `"7"` — GraphQL rejects the bare number with a `JobSearchV7ListedAtFilter scalar error`. The work type is a list, and the URL keeps `keywords` and `page` as echo parameters that GraphQL ignores, so the log stays readable and the harness can still tell which keyword and page a request was for.
+- **The list parser reads both payload shapes.** A work arrangement is a list of labels in GraphQL and an object in REST; a location is an object with a display name in GraphQL and a list of labels in REST. Both parse into the same job dict, and the pool size is read from `totalCount` or from `pagination.resultCount`.
+- **A GraphQL error body is a failure, not an empty page.** GraphQL reports errors with HTTP 200 and an `errors` key. Reading that as "this page has no postings" ends the crawl silently — the soft stop sees a short page and the keyword stops on page one — so the list fetch counts it as a failed attempt and walks the retry ladder.
+- **A list that cannot be read is never reported as a pool that ran out.** On 2026-12-01 every one of the eleven JobStreet chunks printed "無資料，結束", exited 0, and was recorded as *pool 到底 / complete*, while the API had been answering 403 the whole time: the run looked successful and had collected nothing. `crawl_list` now returns the postings of the keywords that worked and names the keywords that failed; the engine raises `ListCrawlError` and exits 3 after writing what it has. A legitimately empty page still exits 0 — the end of a pool is an end, and a list that could not be read is a gap, so the supervisor retries the chunk instead of recording the gap as complete.
+
+Added
+
+- **`tests/test_jobstreet_graphql.py` (25 tests)** pins the new transport: the URL shape, the `listedAt` unit, the filter, the echo parameters, both payload shapes, the pool size from either shape, the GraphQL error body walking the retry ladder, and the difference between a pool that ran out and a list that could not be read.
+
+Acceptance
+
+- 983 passed, freeze v18 (29 pinned blobs — this release changed no frozen blob and added one), hygiene PASS, sync-manifest PASS, ruff/mypy clean.
+- The SG 7d run against the live API: LinkedIn wrote 250 rows, JobStreet wrote 816 across eleven chunks, every chunk `EXIT=0` with no list failure and no false success, and the Sheet holds 7345 rows.
+
 ## v1.8.5 — 2026-11-26
 
 A release was six things to remember, and the tag never matched the version.

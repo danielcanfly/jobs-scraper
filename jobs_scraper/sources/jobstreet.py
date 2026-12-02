@@ -17,11 +17,14 @@ patch those module attributes keep working unchanged.
 
 from __future__ import annotations
 
+import json
 import os
 import random
 import re
 import time
 import urllib.parse
+import uuid
+from datetime import datetime, timezone
 from typing import Callable
 
 from bs4 import BeautifulSoup
@@ -29,6 +32,8 @@ from bs4 import BeautifulSoup
 SOURCE = "jobstreet"
 
 BASE = "https://sg.jobstreet.com"
+#: 舊的 REST list API — 2026-12-01 起上游全站 403 (見 LIST_GRAPHQL_QUERY 的說明)。
+#: 這個常數留著不刪, 因為 v1.3.0 的行為等價 freeze 把這條 URL 契約釘住了。
 LIST_API = "https://sg.jobstreet.com/api/jobsearch/v5/search"
 GRAPHQL = "https://sg.jobstreet.com/graphql"
 
@@ -182,6 +187,42 @@ DETAIL_HEADERS = {
 }
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# GraphQL list (2026-12-01 上游改版)
+# ─────────────────────────────────────────────────────────────────────────────
+# 舊的 REST list API (LIST_API) 在 2026-12-01 全站 403。診斷結果: 連真實瀏覽器
+# (不是 curl_cffi 的 impersonate) 也 403, 連官網頁面自己都不再呼叫它 → 上游把這
+# 條路改版/封掉了, 不是本機被 ban。
+#
+# 官網現在改走 GraphQL: POST (或 GET) https://sg.jobstreet.com/graphql, operation
+# `jobSearchV7`。2026-12-01 實測:
+#   - GraphQL GET 也通 (query + variables 放 query string) → list 頁仍然走
+#     `session.get(...)`, 30/60/90s retry ladder 與既有 fake session 契約不用改。
+#   - 連續 12 次 GET 全 200, 沒有 429。
+#   - GraphQL page 1 回傳的 id 順序與官網頁面完全一致 → 這條路就是官網自己在走的路。
+LIST_GRAPHQL_QUERY = """
+query JobSearchV7($params: JobSearchV7QueryInput!) {
+  jobSearchV7(params: $params) {
+    results {
+      jobs {
+        id
+        title
+        abstract
+        advertiser { id name }
+        organisation { id name }
+        location { id countryCode displayName { text } seoHierarchy { contextualName { text } } }
+        cjs { workTypes { sourceId } salary { hideSalary minimum maximum currency period displayValue } }
+        listedAt { dateTimeUtc }
+        url
+        workArrangements { id label { lang text } }
+      }
+      pagination { page pageSize resultCount }
+    }
+  }
+}
+"""
+
+
 def keywords(override: str | None = None) -> list[str]:
     """The keyword set, overridable with the ``JOBSTREET_KEYWORDS`` env var.
 
@@ -209,7 +250,13 @@ def build_list_url(
     where: str = LOCATION,
     page_size: int = PAGE_SIZE,
 ) -> str:
-    """組 JobStreet list API URL。"""
+    """組 JobStreet list API URL (舊的 REST list API)。
+
+    2026-12-01: 上游改版 → 這條路全站 403。這個 builder 留著不刪, 因為 v1.3.0 的
+    行為等價 freeze 把這個 URL 契約釘住了 (`tests/equivalence/v130_golden.json` 的
+    `urls.jobstreet_list_base` / `jobstreet_list_query`)。實際抓 list 走
+    `build_graphql_url`。
+    """
     params = {
         "siteKey": "SG-Main",
         "keywords": keyword,
@@ -222,37 +269,216 @@ def build_list_url(
     return f"{LIST_API}?{urllib.parse.urlencode(params)}"
 
 
+def _graphql_listed_at(daterange: str) -> str:
+    """REST 的 daterange 是「天數」("7") → GraphQL 的 `filter.listedAt` 是 "7d"。
+
+    2026-12-01 實測: listedAt="7" 會被 GraphQL 拒 (HTTP 400,
+    `JobSearchV7ListedAtFilter scalar error`), 只有 "7d" 這種帶單位的形式會過。
+    """
+    d = str(daterange).strip().lower()
+    if d.endswith("h"):
+        d = d[:-1]
+    if d.endswith("d"):
+        return d
+    return f"{d}d"
+
+
+def build_graphql_variables(
+    keyword: str,
+    page: int,
+    daterange: str,
+    worktype: str = WORKTYPE_FT,
+    page_size: int = PAGE_SIZE,
+) -> dict:
+    """GraphQL `jobSearchV7` 的 variables。
+
+    `sessionId` 每次請求都給新的 uuid4 — 模組不持有全域狀態, 而且實測新舊
+    sessionId 回傳的結果完全相同。
+    """
+    return {
+        "params": {
+            "searchIntent": {
+                "country": "SG",
+                "locale": "en-SG",
+                "text": keyword,
+                "where": None,
+                "whereId": None,
+                "distanceKms": None,
+                "filter": {
+                    "listedAt": _graphql_listed_at(daterange),
+                    "workTypeId": [str(worktype)],
+                },
+                "sort": None,
+            },
+            "searchContext": {
+                "brand": "seek",
+                "channel": "web",
+                "solVisitorId": None,
+                "intent": "SEARCH",
+                "source": "OTHER",
+            },
+            "responseConfig": {
+                "results": ["jobs"],
+                "representations": ["uiV1"],
+                "page": int(page),
+                "pageSize": int(page_size),
+            },
+            "sessionId": str(uuid.uuid4()),
+            "searchToken": None,
+        }
+    }
+
+
+def build_graphql_url(
+    keyword: str,
+    page: int,
+    daterange: str,
+    worktype: str = WORKTYPE_FT,
+    where: str = LOCATION,
+    page_size: int = PAGE_SIZE,
+) -> str:
+    """組 JobStreet list 的 GraphQL URL (GET)。
+
+    `query` + `variables` 放 query string。另外附上 `keywords` / `page` 兩個 echo
+    參數 — GraphQL 端會忽略它們, 但 log 讀得懂 (哪個 keyword 的哪一頁), 測試的
+    fake session 也靠它辨識 (keyword, page)。
+    """
+    variables = build_graphql_variables(keyword, page, daterange, worktype=worktype, page_size=page_size)
+    params = {
+        "query": LIST_GRAPHQL_QUERY,
+        "variables": json.dumps(variables, separators=(",", ":")),
+        "keywords": keyword,
+        "page": str(page),
+    }
+    return f"{GRAPHQL}?{urllib.parse.urlencode(params)}"
+
+
+def _list_jobs_raw(data: dict) -> list[dict]:
+    """從 list 回應取出 jobs 陣列。
+
+    兩種形狀都吃:
+      - REST    (舊的 list API): `data` 本身是 list
+      - GraphQL (2026-12-01 起): `data.jobSearchV7.results.jobs`
+    """
+    payload = data.get("data")
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        results = (payload.get("jobSearchV7") or {}).get("results") or {}
+        jobs = results.get("jobs")
+        if isinstance(jobs, list):
+            return jobs
+    return []
+
+
+def extract_total_count(data: dict) -> int | str:
+    """list 回應的池子大小。
+
+    REST 用 `data["totalCount"]`, GraphQL 用 `results.pagination.resultCount`。
+    拿不到就回 "?" (顯示用)。
+    """
+    total = data.get("totalCount")
+    if isinstance(total, int):
+        return total
+    payload = data.get("data")
+    if isinstance(payload, dict):
+        results = (payload.get("jobSearchV7") or {}).get("results") or {}
+        count = (results.get("pagination") or {}).get("resultCount")
+        if isinstance(count, int):
+            return count
+    return "?"
+
+
+def _extract_company(j: dict) -> str:
+    """公司名 — REST 用 employer.name, GraphQL 用 advertiser.name。"""
+    emp = j.get("employer") or {}
+    adv = j.get("advertiser") or {}
+    org = j.get("organisation") or {}
+    return emp.get("name") or adv.get("name") or adv.get("description") or org.get("name") or j.get("companyName") or ""
+
+
+def _extract_location(j: dict) -> str:
+    """地點 — REST 用 locations[0].label, GraphQL 用 location.displayName.text。"""
+    locs = j.get("locations") or []
+    if locs and isinstance(locs[0], dict):
+        return locs[0].get("label", "") or ""
+    loc = j.get("location")
+    if isinstance(loc, dict):
+        display = loc.get("displayName")
+        if isinstance(display, dict):
+            return display.get("text", "") or ""
+        if isinstance(display, str):
+            return display
+        return loc.get("label", "") or ""
+    return ""
+
+
+def _extract_work_mode(j: dict) -> str:
+    """工作模式 — REST 的 workArrangements 是 {data: [...]}, GraphQL 是直接的 list。
+
+    JobStreet 給的是 "On-site", 一律轉成 "Onsite" (2026-08-23 起的統一格式)。
+    """
+    wa = j.get("workArrangements")
+    if isinstance(wa, dict):
+        wa = wa.get("data") or []
+    label = ""
+    if isinstance(wa, list) and wa and isinstance(wa[0], dict):
+        lab = wa[0].get("label")
+        if isinstance(lab, dict):
+            label = lab.get("text", "") or ""
+        elif isinstance(lab, str):
+            label = lab
+    return label.replace("On-site", "Onsite")
+
+
+def _extract_posted_at(j: dict) -> str:
+    """上架時間 — REST 用 listingDate, GraphQL 用 listedAt.dateTimeUtc。"""
+    listed = j.get("listingDate")
+    if listed:
+        return listed
+    la = j.get("listedAt")
+    if isinstance(la, dict):
+        return la.get("dateTimeUtc", "") or ""
+    return ""
+
+
+def _extract_posted_ago(j: dict) -> str:
+    """多久以前 — REST 給 listingDateDisplay; GraphQL 沒有 → 自己算。"""
+    ago = j.get("listingDateDisplay")
+    if ago:
+        return ago
+    iso = _extract_posted_at(j)
+    if not iso:
+        return ""
+    try:
+        posted = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    hours = (datetime.now(timezone.utc) - posted).total_seconds() / 3600
+    if hours < 1:
+        return "just now"
+    if hours < 24:
+        return f"{int(hours)}h ago"
+    return f"{int(hours // 24)}d ago"
+
+
 def parse_list_page(data: dict, keyword: str) -> list[dict]:
-    """從 JobStreet list API JSON 抓 jobs。"""
-    jobs_raw = data.get("data") or []
+    """從 JobStreet list 回應抓 jobs (REST 與 GraphQL 兩種形狀都吃)。"""
     out = []
-    for j in jobs_raw:
+    for j in _list_jobs_raw(data):
         jid = j.get("id")
         if not jid:
             continue
-        # 公司優先用 employer.name, 退到 advertiser.description
-        emp = j.get("employer") or {}
-        adv = j.get("advertiser") or {}
-        company = emp.get("name") or adv.get("description") or j.get("companyName") or ""
-        # locations → 用第一個 label
-        locs = j.get("locations") or []
-        loc_label = locs[0].get("label", "") if locs else ""
-        # workArrangements (Remote / Hybrid / Onsite) — 2026-08-23 統一 "Onsite" 沒 hyphen
-        wm = ""
-        wa = (j.get("workArrangements") or {}).get("data") or []
-        if wa and isinstance(wa, list) and wa[0].get("label"):
-            wm = wa[0]["label"].get("text", "")
-            wm = wm.replace("On-site", "Onsite")  # JobStreet API 給 "On-site" 統一轉 "Onsite"
         out.append(
             {
                 "job_id": str(jid),
                 "title": j.get("title", ""),
-                "company": company,
-                "location": loc_label,
-                "posted_at": j.get("listingDate", ""),
-                "posted_ago": j.get("listingDateDisplay", ""),
-                "work_mode": wm,
-                "teaser": j.get("teaser", ""),
+                "company": _extract_company(j),
+                "location": _extract_location(j),
+                "posted_at": _extract_posted_at(j),
+                "posted_ago": _extract_posted_ago(j),
+                "work_mode": _extract_work_mode(j),
+                "teaser": j.get("teaser") or j.get("abstract") or "",
                 "url": "",  # 不在 list 階段組, enrich 階段補 (要用 title slug)
                 "keyword_used": keyword,  # debug 用, 哪個 keyword 撈到的
                 "source": SOURCE,
@@ -364,6 +590,37 @@ class FatalListPageError(RuntimeError):
     """
 
 
+class ListCrawlError(RuntimeError):
+    """一個或多個 keyword 的 list 抓取失敗。
+
+    `jobs` 是其他 keyword 抓到的部分結果, `failed_keywords` 是失敗的 keyword。
+    引擎端用這個例外區分「真的沒資料 (池子到底)」跟「list 抓不到」— 後者不能
+    以 exit 0 收尾, 否則 supervisor 會把它當成 pool 到底 → 假成功。
+    """
+
+    def __init__(self, message: str, *, jobs: list[dict] | None = None, failed_keywords: list[str] | None = None):
+        super().__init__(message)
+        self.jobs = jobs or []
+        self.failed_keywords = failed_keywords or []
+
+
+class CrawlResult(list):
+    """`crawl_list` 的回傳值 — 是一個 list, 另外帶著失敗的 keyword 清單。
+
+    用 list 子類 (不是 tuple / dataclass) 的原因: `crawl_list` 的回傳型別是既有
+    契約的一部分 (測試與呼叫端都當它是 list 用), 不能改; 但引擎端需要知道
+    「有沒有 keyword 抓不到」才能把「抓不到」跟「池子到底」分開 → 否則又會回到
+    2026-12-01 那種假成功。
+
+    取用失敗清單一律用 `getattr(result, "failed_keywords", [])` → 純 list 也能安全
+    處理 (測試會用假的 crawl 回傳普通 list)。
+    """
+
+    def __init__(self, jobs: list[dict] | None = None, failed_keywords: list[str] | None = None):
+        super().__init__(jobs or [])
+        self.failed_keywords = list(failed_keywords or [])
+
+
 def fetch_list_page(
     keyword: str,
     page: int,
@@ -372,7 +629,7 @@ def fetch_list_page(
     *,
     session,
     sleep_seconds: Callable[[float], None] = time.sleep,
-    build_url: Callable[..., str] = build_list_url,
+    build_url: Callable[..., str] = build_graphql_url,
 ) -> dict:
     """JobStreet list page with a 30/60/90s retry ladder (mirrors LinkedIn).
 
@@ -387,6 +644,11 @@ def fetch_list_page(
     429 / 5xx / connection error / JSON decode error → sleep 30/60/90s → retry
     (4 attempts in total). Other 4xx → `FatalListPageError`, no retry.
 
+    2026-12-01: 預設的 list 來源從舊的 REST API 換成 GraphQL (`jobSearchV7`)。
+    GraphQL 層的錯誤是 HTTP 200 但 body 帶 `errors` → 一樣算失敗走 retry, 否則
+    會被當成「這個頁面沒有資料」而安靜地軟停 (那正是 2026-12-01 那輪假成功的
+    根因: 舊 REST 全站 403, 但錯誤被吞掉 → 每個 keyword 第 1 頁就軟停)。
+
     Raises:
         FatalListPageError: non-retryable 4xx response.
         RuntimeError: every retry was exhausted.
@@ -399,9 +661,15 @@ def fetch_list_page(
             r = session.get(url, timeout=20, impersonate="chrome")
             if r.status_code == 200:
                 try:
-                    return r.json()
+                    payload = r.json()
                 except Exception as e:
                     last_err = f"JSON {type(e).__name__}: {str(e)[:50]}"
+                else:
+                    gql_errors = payload.get("errors") if isinstance(payload, dict) else None
+                    if gql_errors:
+                        last_err = f"graphql error: {str(gql_errors)[:80]}"
+                    else:
+                        return payload
             elif r.status_code == 429 or r.status_code >= 500:
                 last_err = f"http {r.status_code}"
             else:
@@ -429,11 +697,14 @@ def crawl_list(
     session,
     sleep: Callable[[str], None] = _no_sleep,
     sleep_seconds: Callable[[float], None] = time.sleep,
-    build_url: Callable[..., str] = build_list_url,
+    build_url: Callable[..., str] = build_graphql_url,
     parse_page: Callable[[dict, str], list[dict]] = parse_list_page,
     start_page: int = 1,
-) -> list[dict]:
-    """跑多個 keyword 的 JobStreet list, 跨 keyword dedup。回傳 unique jobs。
+) -> "CrawlResult":
+    """跑多個 keyword 的 JobStreet list, 跨 keyword dedup。
+
+    回傳 `CrawlResult` — 它就是個 list (unique 職缺), 另外帶著
+    `.failed_keywords`: list 抓取失敗的 keyword (沒有失敗就是空清單)。
 
     **每個 keyword 各爬各的池子** (2026-11-23 v1.6.8 fix): 舊版的 50% 軟停量的是
     「對整輪 crawl 而言是新的」筆數, 所以第一個 keyword 爬完之後, 後面每個 keyword
@@ -499,7 +770,7 @@ def crawl_list(
             for j in new_jobs:
                 seen.add(j["job_id"])
                 all_jobs.append(j)
-            total_count = data.get("totalCount", "?")
+            total_count = extract_total_count(data)
             print(
                 f"  [jobstreet {kw} p{p}] 收 {len(jobs):3} | kw 新 {len(kw_fresh):3} | "
                 f"跨 kw 新 {len(new_jobs):3} | kw 累計 {len(kw_seen):3} | "
@@ -513,4 +784,4 @@ def crawl_list(
                 sleep("list")
     if failed_keywords:
         print(f"  [jobstreet] ⚠ {len(failed_keywords)}/{len(keywords)} 個 keyword 失敗: {failed_keywords}")
-    return all_jobs
+    return CrawlResult(all_jobs, failed_keywords)

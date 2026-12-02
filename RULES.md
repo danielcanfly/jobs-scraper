@@ -122,6 +122,29 @@ JobStreet exposes a public GraphQL endpoint. The list API accepts a single keywo
 
 HTML job pages are not a supported path.
 
+#### JobStreet list transport: GraphQL `jobSearchV7` (2026-12-01)
+
+The list side moved to GraphQL as well. The old REST list API (`https://sg.jobstreet.com/api/jobsearch/v5/search`) answers **403 for every request** — and not just for this crawler: a real browser gets 403 too, and the website's own pages no longer call it. That is an upstream change, not a local ban, so the REST path is gone rather than throttled.
+
+The website now issues `POST`/`GET https://sg.jobstreet.com/graphql` with the `jobSearchV7` operation, and that is the list source:
+
+- **GET works.** `query` and `variables` go in the query string, so the list page keeps using `session.get(...)` — the 30/60/90s retry ladder and the frozen fake-session contract are unchanged.
+- **`filter.listedAt` needs a unit.** `"7"` is rejected by GraphQL (HTTP 400, `JobSearchV7ListedAtFilter scalar error`); `"7d"` is the accepted form. `TPR` still maps a range to a day count (`"7"`) and the GraphQL builder adds the `d`.
+- **The payload shapes differ from REST.** `workTypeId` is a list (`["242"]` = full time); `workArrangements` is a list of `{id, label:{lang,text}}`, not the REST shape's `{data:[...]}`; `location` is an object with `displayName.text`, while REST used `locations[0].label`. `parse_list_page` reads both shapes, and `extract_total_count` reads the pool size from `totalCount` or `pagination.resultCount`.
+- **The pools are smaller than the REST-era numbers.** Measured 2026-12-01 through GraphQL, `product manager` 7d ≈ 435 and `product lead` 7d ≈ 836. The `MAX_PAGES` budgets are unchanged and still cover them.
+- The URL keeps `keywords` and `page` as echo parameters (GraphQL ignores them): the log stays readable and the test harness can still tell which (keyword, page) a request belongs to.
+- The REST builder `build_list_url` and `sg_product_jobs.build_jobstreet_list_url` stay as they are: the v1.3.0 behaviour-equivalence freeze pins that URL contract. The live crawl uses `build_graphql_url`.
+
+#### JobStreet list failure is not an empty pool (2026-12-01)
+
+A list fetch that fails must never look like a pool that ran out. The 2026-12-01 7d run made this concrete: every one of the eleven JobStreet chunks printed "無資料，結束", exited 0, and was recorded as *pool 到底 / complete*, while the REST API had actually been answering 403 the whole time. The run looked successful and had collected nothing.
+
+So:
+
+- **A GraphQL error body is a failure, not an empty page.** GraphQL reports errors with HTTP 200 and an `errors` key; the list fetch treats that as a failed attempt and walks the retry ladder. Left alone it looks exactly like "this page has no postings" and the crawl soft-stops silently.
+- **A failed keyword is reported.** `crawl_list` returns a `CrawlResult` — a list, plus `.failed_keywords`. The postings of the keywords that worked are kept (per-keyword failure isolation is unchanged), and the failed ones stay visible.
+- **The engine exits non-zero when a keyword failed.** `crawl_jobstreet_list` raises `ListCrawlError` carrying the partial results; `main()` writes what it has and then exits 3. Exit 0 plus "無資料，結束" means *the pool ended* and the chunk may be marked complete; a non-zero exit means *the list could not be read*, so the supervisor retries the chunk instead of recording a coverage gap as complete.
+
 Every JobStreet list page goes through the same 30/60/90s retry ladder as LinkedIn (four attempts in total). A 429, a 5xx, a connection error or a JSON decode error sleeps and retries instead of aborting the keyword crawl; any other 4xx is raised immediately because it is a caller bug, not transient network trouble. Without this ladder a single transient failure ended the crawl, and a failure on the very first page produced zero jobs — the run then printed "無資料，結束" and exited 0, so the caller saw a successful run that had collected nothing. Acceptance for a JobStreet run therefore has to check that the list crawl actually produced pages, not only that the process exited 0.
 
 #### JobStreet range page budgets (2026-11-23)
@@ -139,6 +162,8 @@ The JobStreet adapter's `MAX_PAGES` is a ceiling in the same sense as LinkedIn's
 | `30d` | 30 | 3369 | 170 | 220 |
 
 Note the `daterange` parameter takes a **number of days**, not the CLI range name; the engine maps it through `JOBSTREET_TPR`. "Pages needed" is the largest keyword's pool divided by the page size, plus the one empty page that ends the pool. The budget is sized for the **largest** keyword's pool plus headroom, so the soft-stop decides how much of it is used rather than the ceiling cutting a pool short.
+
+The pools above were measured through the REST list API. The 2026-12-01 GraphQL switch reports smaller pools (7d: `product manager` ≈ 435, `product lead` ≈ 836); the budgets are unchanged and still cover them.
 
 #### JobStreet keyword coverage (2026-11-23)
 
@@ -439,13 +464,13 @@ This release is a **single version line**. There is exactly one build of the scr
 
 | Artifact | Version | Notes |
 |---|---|---|
-| `sg_product_jobs.py` | `1.8.5` | `__version__` is authoritative for the engine |
-| `pyproject.toml` | `1.8.5` | package metadata |
-| `uv.lock` | `1.8.5` | locked dependency set; must match `pyproject.toml` |
-| `.minimax-plugin/plugin.json` | `1.8.5` | Mavis plugin manifest (lives in the plugin runtime) |
-| `.codex-plugin/plugin.json` | `1.8.5` | Codex plugin manifest |
-| `server.py`, `server_v1_1.py` | `1.8.5` | MCP server identity |
-| `skills/jobs-scraper/SKILL.md` | `1.8.5` | Agent Skill metadata |
+| `sg_product_jobs.py` | `1.8.6` | `__version__` is authoritative for the engine |
+| `pyproject.toml` | `1.8.6` | package metadata |
+| `uv.lock` | `1.8.6` | locked dependency set; must match `pyproject.toml` |
+| `.minimax-plugin/plugin.json` | `1.8.6` | Mavis plugin manifest (lives in the plugin runtime) |
+| `.codex-plugin/plugin.json` | `1.8.6` | Codex plugin manifest |
+| `server.py`, `server_v1_1.py` | `1.8.6` | MCP server identity |
+| `skills/jobs-scraper/SKILL.md` | `1.8.6` | Agent Skill metadata |
 
 Any change to one of these must be applied to all of them in the same commit. A version number that appears in more than one place is a single value, not several.
 

@@ -1,4 +1,4 @@
-# v1.8.5 Behaviour Equivalence Contract
+# v1.8.6 Behaviour Equivalence Contract
 
 This gate protects the five-source public source contract and the per-source
 adapter split.
@@ -316,3 +316,39 @@ authorized equivalence baseline.
     keyed on comparing the running script's own path with the temporary copy's path, and the
     cleanup names the temporary copy explicitly.
 
+
+## JobStreet transport invariants (v1.8.6)
+
+55. The JobStreet list is read through the GraphQL `jobSearchV7` operation on the
+    website's own endpoint. The REST list API the adapter used before answers 403 for
+    every request — a real browser gets 403 too, and the website's own pages no longer
+    call it — so that is an upstream change and not a local block. The website's
+    transport is the contract, not the one the crawler happened to use.
+56. The list request travels as GET with `query` and `variables` in the query string,
+    so the list page keeps using `session.get(...)`: the 30/60/90s retry ladder and the
+    frozen fake-session contract are unchanged by the move. The GraphQL filter carries
+    its unit (`listedAt` is "7d", never "7"), the work type is a list, and the URL keeps
+    `keywords` and `page` as echo parameters that GraphQL ignores — the log stays
+    readable and the harness can still tell which keyword and page a request was for.
+57. The list parser reads both payload shapes — the REST one and the GraphQL one — so a
+    payload from either transport parses into the same job dict, and the pool size is
+    read from `totalCount` or from `pagination.resultCount`. The GraphQL shape is a
+    different shape, not a different meaning: a work arrangement is a list of labels
+    there and an object here, and a location is an object with a display name there and
+    a list of labels here.
+58. A GraphQL error body is a failure, not an empty page. GraphQL reports errors with
+    HTTP 200 and an `errors` key, and reading that as "this page has no postings" ends
+    the crawl silently — the soft stop sees a short page and the keyword stops on page
+    one. The list fetch counts it as a failed attempt and walks the retry ladder.
+59. A list that cannot be read is never reported as a pool that ran out. `crawl_list`
+    returns the postings of the keywords that worked and names the keywords that
+    failed; the engine raises `ListCrawlError` and exits non-zero after writing what it
+    has. Exit 0 together with "無資料，結束" is how a run that collected nothing once
+    looked successful while the API was answering 403 the whole time: every chunk
+    reported the end of its pool and was recorded as complete. A legitimately empty
+    page still exits 0 — the end of a pool is an end, and a list that could not be read
+    is a gap.
+60. The REST list URL builder and the engine's `build_jobstreet_list_url` stay as they
+    are, because the v1.3.0 equivalence freeze pins that URL contract and this release
+    changes no frozen blob. The live crawl uses the GraphQL builder; the frozen
+    builder is the record of what the endpoint used to be.

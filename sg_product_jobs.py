@@ -14,7 +14,7 @@ back-compat 保留: JORA_BASE 常數、`build_e_formula("jora", ...)` 分支、
 Single source of truth: RULES.md (4 種 URL, MAX_PAGES, skip list, sheet 11 欄, dedup, visa)
 """
 
-__version__ = "1.8.5"  # 2026-11-26: 發布收成一條指令, tag 在守衛跑過之後才打
+__version__ = "1.8.6"  # 2026-12-02: JobStreet list 改走 GraphQL jobSearchV7 (舊 REST list API 上游全站 403)
 
 # 原始 module 註解保留:
 # LinkedIn Guest API — 新加坡 Product 系列職缺
@@ -112,7 +112,8 @@ LINKEDIN_SHEET_SOURCE_LABEL = _linkedin.SHEET_SOURCE_LABEL
 JORA_BASE = "https://sg.jora.com"
 
 # JobStreet (sg.jobstreet.com) — 2026-08-22 整合
-# 用 /api/jobsearch/v5/search 抓 list + /graphql 抓 JD content
+# 2026-12-01: list 也改走 GraphQL (jobSearchV7) — 舊的 /api/jobsearch/v5/search 全站 403
+# (上游改版, 連真實瀏覽器都 403)。JD content 走 /graphql 的 jobDetails。
 # HTML 頁 100% Cloudflare blocked, 走 GraphQL 完全 OK (詳見 RULES.md §12.5)
 #
 # 抓取層已搬到 jobs_scraper/sources/jobstreet.py; 這裡保留同名常數,
@@ -2413,7 +2414,13 @@ def build_jobstreet_list_url(
     where: str = JOBSTREET_LOCATION,
     page_size: int = 20,
 ) -> str:
-    """組 JobStreet list API URL。"""
+    """組 JobStreet list API URL (舊的 REST list API)。
+
+    2026-12-01: 上游改版 → 官網改走 GraphQL (`jobSearchV7`), 舊的 REST list API
+    全站 403。這個 builder 維持原樣不動, 因為 v1.3.0 的行為等價 freeze 把這個
+    URL 契約釘住了 (`tests/equivalence/v130_golden.json`)。實際抓 list 走
+    `_jobstreet.build_graphql_url` (見 `fetch_jobstreet_list_page`)。
+    """
     return _jobstreet.build_list_url(keyword, page, daterange, worktype=worktype, where=where, page_size=page_size)
 
 
@@ -2435,6 +2442,10 @@ def fetch_jobstreet_list_page(keyword: str, page: int, daterange: str, worktype:
 
     2026-10-31 fix: list page 原本沒有 retry, 任何例外都直接中止整個 keyword crawl,
     第一頁失敗時整輪會以「無資料，結束」+ exit 0 收尾 → 呼叫端誤判成功。
+
+    2026-12-01: list 的來源從舊的 REST API 換成 GraphQL (`jobSearchV7`)。舊的
+    REST list API 全站 403 (連真實瀏覽器都 403 → 上游改版)。GraphQL 用 GET 也通,
+    所以 list 頁仍然是 `session.get` → retry ladder 與 fake session 契約不變。
     """
     return _jobstreet.fetch_list_page(
         keyword,
@@ -2443,7 +2454,7 @@ def fetch_jobstreet_list_page(keyword: str, page: int, daterange: str, worktype:
         worktype=worktype,
         session=_cc_session,
         sleep_seconds=time.sleep,
-        build_url=build_jobstreet_list_url,
+        build_url=_jobstreet.build_graphql_url,
     )
 
 
@@ -2465,15 +2476,22 @@ def crawl_jobstreet_list(
     `start_page` (v1.8.0): 只爬第 start_page..max_pages 頁 (頁面區間式切塊)。
     舊的累計式切塊 (第 N 塊爬第 1..N 頁) 讓 30d 這輪多爬了 5.4× 的頁數。
 
+    2026-12-01: list 的來源改成 GraphQL (`jobSearchV7`), 舊的 REST list API 全站 403。
+
+    失敗語意 (2026-12-01): 有 keyword 的 list 抓不到 → raise `ListCrawlError`
+    (帶著其他 keyword 抓到的部分結果)。這是為了拆掉「假成功」: 抓不到卻以
+    exit 0 收尾 → supervisor 會把它當成 pool 到底 → 整塊標記完成、coverage 缺口
+    被吞掉。2026-12-01 那輪 11 個 JobStreet chunk 全部是這樣假成功的。
+
     session / sleep / list helper 在呼叫時才讀取, 所以測試可以繼續 patch
     `sg_product_jobs._cc_session`、`sg_product_jobs.human_sleep` (內含 `sg_product_jobs.time`)
-    與 `sg_product_jobs.build_jobstreet_list_url` / `sg_product_jobs.parse_jobstreet_list_page`。
+    與 `sg_product_jobs.parse_jobstreet_list_page`。
     """
     if keywords is None:
         keywords = JOBSTREET_KEYWORDS
     # v1.8.0: per-source sleep 節奏 (JobStreet 0.5-1.0s, 見 jobstreet.SLEEP_MIN/MAX)
     _SLEEP_SOURCE.set("jobstreet")
-    return _jobstreet.crawl_list(
+    result = _jobstreet.crawl_list(
         daterange,
         max_pages,
         keywords,
@@ -2481,10 +2499,18 @@ def crawl_jobstreet_list(
         session=_cc_session,
         sleep=human_sleep,
         sleep_seconds=time.sleep,
-        build_url=build_jobstreet_list_url,
+        build_url=_jobstreet.build_graphql_url,
         parse_page=parse_jobstreet_list_page,
         start_page=start_page,
     )
+    failed = getattr(result, "failed_keywords", [])
+    if failed:
+        raise _jobstreet.ListCrawlError(
+            f"{len(failed)}/{len(keywords)} 個 keyword 的 list 抓取失敗: {failed}",
+            jobs=list(result),
+            failed_keywords=list(failed),
+        )
+    return list(result)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -3191,9 +3217,16 @@ def main():
 
     # 1) 抓列表
     # DEPRECATED 2026-09-09: jora dispatch 已移除 (sg.jora.com 關站)
+    list_crawl_error = None
     if args.source == "jobstreet":
         js_tpr = JOBSTREET_TPR[args.range]
-        jobs = crawl_jobstreet_list(js_tpr, max_pages, keywords=JOBSTREET_KEYWORDS, start_page=args.start_page)
+        try:
+            jobs = crawl_jobstreet_list(js_tpr, max_pages, keywords=JOBSTREET_KEYWORDS, start_page=args.start_page)
+        except _jobstreet.ListCrawlError as e:
+            # 抓不到 ≠ 沒資料: 其他 keyword 抓到的部分結果照寫, 但收尾必須 non-zero,
+            # 否則 supervisor 會把這塊當成「pool 到底」→ 假成功 + coverage 缺口被吞。
+            jobs = e.jobs
+            list_crawl_error = e
     elif args.source == "cake":
         # P1-01: max_pages 接到 crawl_cake_list (跟其他 source 對齊, 沒傳 fallback CAKE_MAX_PAGES[range])
         cake_result = crawl_cake_list(args.range, max_pages=max_pages, keywords=CAKE_KEYWORDS)
@@ -3208,6 +3241,9 @@ def main():
         jobs = crawl_onezerofour_list(args.range, max_pages, keywords=ONEZEROFOUR_KEYWORDS, start_page=args.start_page)
     else:
         jobs = crawl_list(tpr, max_pages, location=location, geo_id=geo_id, start_page=args.start_page)
+    if list_crawl_error is not None and not jobs:
+        print(f"\n❌ JobStreet list 抓取失敗 (完全沒有資料): {list_crawl_error}", flush=True)
+        raise SystemExit(3)
     if not jobs:
         print("\n無資料，結束。")
         return
@@ -3294,6 +3330,13 @@ def main():
                 location=location,
             )
             print(f"\n  結果: {sheet_stats}")
+
+    # 5) list 抓取失敗 → non-zero 收尾 (2026-12-01 假成功修正)
+    #    supervisor 的切塊計畫靠 exit code 分辨「這塊 pool 到底」跟「這塊沒抓到」:
+    #    exit 0 + 「無資料，結束」= pool 到底 (可以標記完成); 非 0 = 缺口, 會重試。
+    if list_crawl_error is not None:
+        print(f"\n❌ JobStreet list 不完整 (部分 keyword 失敗): {list_crawl_error}", flush=True)
+        raise SystemExit(3)
 
 
 if __name__ == "__main__":
