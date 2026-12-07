@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.8.7 — 2026-12-07
+
+The JobStreet round wrote nothing, and every chunk said it had finished.
+
+Fixed
+
+- **The JobStreet detail request goes out as a browser would.** `DETAIL_HEADERS` carried a hand-written `User-Agent: Mozilla/5.0` — a UA token with no browser version — and that overrode the impersonation profile the HTTP client brings. Cloudflare reads it as a bot and answers with its managed challenge: HTTP 403 and a "Just a moment..." page instead of the posting. The adapter now sends `Accept` and `Content-Type` and lets the impersonation profile provide the browser identity.
+- **A detail request that cannot be read is still a posting without a JD**, and the Sheet writer still skips it. What changed is that the request is now one the website answers 200 for, so the postings that were being collected and then discarded come back.
+
+Measured on 2026-12-07, same exit, same endpoint, same operation:
+
+| Detail request | Answer |
+|---|---|
+| `User-Agent: Mozilla/5.0` (bare) | **403** Cloudflare challenge |
+| full Chrome User-Agent | **200** with the posting's content |
+| no User-Agent (impersonation profile) | **200** with the posting's content |
+
+- **A regression test pins it.** `tests/test_jobstreet_detail_ua.py` asserts the detail headers carry no hand-written User-Agent, so nobody puts the bare token back.
+
+The symptom of getting this wrong is a silent zero rather than an error, which is why it is worth naming here. The list request travels as GET and kept answering 200, so the crawl looked alive and every chunk reported success, while every detail fetch was refused. A posting whose JD never arrives is skipped by the Sheet writer, so the whole JobStreet round wrote nothing and still looked like a complete run: eleven chunks, all `EXIT=0`, all `written: 0`. The same rule the 104 adapter already follows — a source-specific bot-protection requirement is part of the source's contract — applies to every request a source makes, not only to the one that happens to fail loudly.
+
 ## v1.8.6 — 2026-12-02
 
 JobStreet's list API was gone, and the run said it had finished anyway.

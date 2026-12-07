@@ -180,8 +180,18 @@ query getJobDetails($jobId: ID!) {
 """
 
 #: GraphQL detail request headers.
+#:
+#: 2026-12-07: 這裡原本硬寫了 `"User-Agent": "Mozilla/5.0"` (只有 UA token、沒有瀏覽器
+#: 版本)。它會蓋掉 curl_cffi `impersonate="chrome"` 帶的那組完整 Chrome UA, 而一個
+#: 不完整的 UA 正是 Cloudflare 判定為 bot 的典型特徵 → sg.jobstreet.com 回
+#: HTTP 403 "Just a moment..." (managed challenge)。
+#:
+#: 症狀很安靜: list 的 GET 照常回 200 (所以爬蟲看起來在跑), 只有 detail 的 POST 被擋,
+#: 而 detail 一失敗那筆職缺就沒有 JD → Sheet writer 直接跳過 → 整輪寫入 0 列。
+#:
+#: 修法: 不要自己帶 User-Agent, 讓 impersonation profile 提供完整的 UA + TLS 指紋。
+#: 實測 (2026-12-07, 本機 proxy): 帶裸 UA → 403; 不帶 UA → 200 拿到完整 JD。
 DETAIL_HEADERS = {
-    "User-Agent": "Mozilla/5.0",
     "Accept": "application/json",
     "Content-Type": "application/json",
 }

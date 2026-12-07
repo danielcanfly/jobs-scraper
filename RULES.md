@@ -135,6 +135,34 @@ The website now issues `POST`/`GET https://sg.jobstreet.com/graphql` with the `j
 - The URL keeps `keywords` and `page` as echo parameters (GraphQL ignores them): the log stays readable and the test harness can still tell which (keyword, page) a request belongs to.
 - The REST builder `build_list_url` and `sg_product_jobs.build_jobstreet_list_url` stay as they are: the v1.3.0 behaviour-equivalence freeze pins that URL contract. The live crawl uses `build_graphql_url`.
 
+#### JobStreet detail requests go out as a browser would (2026-12-07)
+
+The detail request carries no User-Agent of its own. It used to carry a hand-written
+`Mozilla/5.0` — a UA token with no browser version — which overrode the impersonation
+profile the HTTP client brings. Cloudflare reads that as a bot and answers the request
+with its managed challenge: HTTP 403 and a "Just a moment..." page instead of the
+posting.
+
+The symptom is a silent zero, not an error. The list request travels as GET and kept
+answering 200, so the crawl looked alive and every chunk reported success, while every
+detail fetch was refused. A posting whose JD never arrives is skipped by the Sheet
+writer, so the whole 2026-12-07 JobStreet round wrote **nothing** and still looked like
+a complete run: eleven chunks, all `EXIT=0`, all `written: 0`.
+
+Measured on 2026-12-07 through the same exit, same endpoint, same operation:
+
+| Detail request | Answer |
+|---|---|
+| `User-Agent: Mozilla/5.0` (bare) | **403** Cloudflare challenge |
+| full Chrome User-Agent | **200** with the posting's content |
+| no User-Agent (impersonation profile) | **200** with the posting's content |
+
+So the adapter sends `Accept` and `Content-Type` and lets the impersonation profile
+provide the browser identity. This is the same rule the 104 adapter already follows
+(§15.13 "a source-specific bot-protection requirement is part of the source's
+contract"): a source that talks to a third party sends the request the way a browser
+would, because a direct request is refused as well.
+
 #### JobStreet list failure is not an empty pool (2026-12-01)
 
 A list fetch that fails must never look like a pool that ran out. The 2026-12-01 7d run made this concrete: every one of the eleven JobStreet chunks printed "無資料，結束", exited 0, and was recorded as *pool 到底 / complete*, while the REST API had actually been answering 403 the whole time. The run looked successful and had collected nothing.
@@ -464,13 +492,13 @@ This release is a **single version line**. There is exactly one build of the scr
 
 | Artifact | Version | Notes |
 |---|---|---|
-| `sg_product_jobs.py` | `1.8.6` | `__version__` is authoritative for the engine |
-| `pyproject.toml` | `1.8.6` | package metadata |
-| `uv.lock` | `1.8.6` | locked dependency set; must match `pyproject.toml` |
-| `.minimax-plugin/plugin.json` | `1.8.6` | Mavis plugin manifest (lives in the plugin runtime) |
-| `.codex-plugin/plugin.json` | `1.8.6` | Codex plugin manifest |
-| `server.py`, `server_v1_1.py` | `1.8.6` | MCP server identity |
-| `skills/jobs-scraper/SKILL.md` | `1.8.6` | Agent Skill metadata |
+| `sg_product_jobs.py` | `1.8.7` | `__version__` is authoritative for the engine |
+| `pyproject.toml` | `1.8.7` | package metadata |
+| `uv.lock` | `1.8.7` | locked dependency set; must match `pyproject.toml` |
+| `.minimax-plugin/plugin.json` | `1.8.7` | Mavis plugin manifest (lives in the plugin runtime) |
+| `.codex-plugin/plugin.json` | `1.8.7` | Codex plugin manifest |
+| `server.py`, `server_v1_1.py` | `1.8.7` | MCP server identity |
+| `skills/jobs-scraper/SKILL.md` | `1.8.7` | Agent Skill metadata |
 
 Any change to one of these must be applied to all of them in the same commit. A version number that appears in more than one place is a single value, not several.
 

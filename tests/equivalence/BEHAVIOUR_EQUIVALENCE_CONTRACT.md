@@ -1,4 +1,4 @@
-# v1.8.6 Behaviour Equivalence Contract
+# v1.8.7 Behaviour Equivalence Contract
 
 This gate protects the five-source public source contract and the per-source
 adapter split.
@@ -352,3 +352,28 @@ authorized equivalence baseline.
     are, because the v1.3.0 equivalence freeze pins that URL contract and this release
     changes no frozen blob. The live crawl uses the GraphQL builder; the frozen
     builder is the record of what the endpoint used to be.
+
+
+## JobStreet detail transport invariants (v1.8.7)
+
+61. A source that talks to a third party sends the request the way a browser would, and
+    that includes the User-Agent. The JobStreet detail request no longer carries a
+    hand-written `Mozilla/5.0`: a UA without a browser version overrides the
+    impersonation profile the HTTP client brings, and Cloudflare answers the request
+    with its managed challenge — HTTP 403 and a "Just a moment..." page instead of the
+    posting. The request the website answers 200 for is the one that looks like a
+    browser, and the adapter has to look like one too.
+62. The symptom of getting this wrong is a silent zero rather than an error. The list
+    request travels as GET and kept answering 200, so the crawl looked alive and every
+    chunk reported success, while every detail fetch was refused; a posting whose JD
+    never arrives is skipped by the Sheet writer, so a whole JobStreet round wrote
+    nothing at all and still looked like a complete run.
+63. The detail request therefore sends no User-Agent of its own and lets the
+    impersonation profile provide the browser identity. The rule is measured the way
+    the list request is measured: a detail request with a browser-shaped User-Agent
+    answers 200 with the posting's content, and the same request with a bare UA token
+    answers 403.
+64. The detail fetch keeps its fail-closed shape — a detail request that cannot be read
+    leaves the posting without a JD, and the Sheet writer skips it — and the list
+    fetch keeps its own shape. What changed is that the request is now one a browser
+    would send, so the postings that were being collected and then discarded come back.

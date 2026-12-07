@@ -14,7 +14,7 @@ back-compat 保留: JORA_BASE 常數、`build_e_formula("jora", ...)` 分支、
 Single source of truth: RULES.md (4 種 URL, MAX_PAGES, skip list, sheet 11 欄, dedup, visa)
 """
 
-__version__ = "1.8.6"  # 2026-12-02: JobStreet list 改走 GraphQL jobSearchV7 (舊 REST list API 上游全站 403)
+__version__ = "1.8.7"  # 2026-12-07: JobStreet detail 改用 impersonation 的 UA (裸 UA 觸發 Cloudflare 403)
 
 # 原始 module 註解保留:
 # LinkedIn Guest API — 新加坡 Product 系列職缺
