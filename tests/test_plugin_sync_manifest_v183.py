@@ -61,6 +61,7 @@ FROZEN_SUPERVISORS = (
     "ops/run_chain.sh",
     "ops/run_sg_chunked.sh",
     "ops/run_sg_jobstreet.sh",
+    "ops/run_tw_cake.sh",
     "ops/run_tw_chunked.sh",
 )
 

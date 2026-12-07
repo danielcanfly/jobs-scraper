@@ -25,8 +25,8 @@ TAG="${RANGE%d}"
 STAMP=$(date +%Y%m%d-%H%M%S)
 FOUND=0
 
-# SG 有兩個 state (LinkedIn + JobStreet keyword 軸), TW 只有一個。
-for f in "$RUNS/sg${TAG}_chunk_state.txt" "$RUNS/sg${TAG}js_chunk_state.txt" "$RUNS/tw${TAG}_chunk_state.txt"; do
+# SG 有兩個 state (LinkedIn + JobStreet keyword 軸), TW 有兩個 (104 + Cake keyword 軸)。
+for f in "$RUNS/sg${TAG}_chunk_state.txt" "$RUNS/sg${TAG}js_chunk_state.txt" "$RUNS/tw${TAG}_chunk_state.txt" "$RUNS/tw${TAG}cake_chunk_state.txt"; do
   [ -f "$f" ] || continue
   FOUND=1
   cp "$f" "$f.bak-$STAMP"

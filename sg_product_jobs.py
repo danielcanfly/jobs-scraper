@@ -14,7 +14,7 @@ back-compat 保留: JORA_BASE 常數、`build_e_formula("jora", ...)` 分支、
 Single source of truth: RULES.md (4 種 URL, MAX_PAGES, skip list, sheet 11 欄, dedup, visa)
 """
 
-__version__ = "1.8.8"  # 2026-12-07: Cake external postings (job_source=external) 不再被整批丟掉
+__version__ = "1.8.9"  # 2026-12-07: Cake 進到台灣的標準抓取流程 (ops/run_tw_cake.sh + run_chain.sh)
 
 # 原始 module 註解保留:
 # LinkedIn Guest API — 新加坡 Product 系列職缺

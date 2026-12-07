@@ -43,15 +43,21 @@ v1.8.2 之前，runtime 目錄裡還留著 33 支腳本副本（未版控、路�
 
 沒有任何一支腳本寫死帳號、憑證、試算表 ID 或家目錄絕對路徑。
 
-## 三個 runner
+## 四個 runner
 
 | 腳本 | 抓什麼 | 切塊 |
 |---|---|---|
 | `run_sg_chunked.sh <range>` | LinkedIn（`SG_SOURCES=linkedin`）| 引擎預設 max pages 切成 N 個**頁面區間** |
 | `run_sg_jobstreet.sh <range>` | JobStreet（keyword 軸：每個 keyword 一段區間）| 每個 keyword 自己的區間計畫 |
 | `run_tw_chunked.sh <range>` | 104 / 台灣（keyword 軸）| 同上，區間計畫寫在腳本裡 |
+| `run_tw_cake.sh <range>` | Cake / 台灣 intake（keyword 軸，v1.8.9）| 每個 keyword 一塊，頁數預算 = `CAKE_MAX_PAGES[range]` |
 
-`run_chain.sh` 把 SG → TW 的多個 range 串成一條鏈，一次一個（同一張 Sheet 不能平行寫）。
+Cake 沒有 `start_page` → 引擎沒辦法只爬第 N..M 頁 → 它的切塊軸是 keyword：
+每個 process 只爬一個 keyword 的前 N 頁（`CAKE_KEYWORDS` env 覆寫成單一 keyword）。
+頁數預算從引擎讀（`CAKE_MAX_PAGES`），不在腳本裡另外硬寫一份。
+
+`run_chain.sh` 把 SG → TW 的多個 range 串成一條鏈，一次一個（同一張 Sheet 不能平行寫）；
+每個 TW range 都是 104 先、Cake 後（兩個都寫 TW-Raw → 必須序列化）。
 
 ### 為什麼是「頁面區間」而不是「累計頁數」
 
@@ -71,7 +77,10 @@ state 檔記的是「這個頁面區間已經爬過」，key 形如 `linkedin:1-
 bash ops/reset_state.sh 7d     # 清空 + 留 .bak-<時間戳>
 ```
 
-`reset_state.sh` 會同時處理 SG（`sg<N>` 與 `sg<N>js`）與 TW（`tw<N>`）的 state 檔。
+`reset_state.sh` 會同時處理 SG（`sg<N>` 與 `sg<N>js`）與 TW（`tw<N>` 與 `tw<N>cake`）的 state 檔。
+
+Cake 的 state key 是 keyword（`cake:product manager`），不是頁面區間 —— 但一樣是
+「跑過就命中」→ 不清會整輪跳過，所以每輪前照樣要先清。
 
 ## 怎麼跑
 

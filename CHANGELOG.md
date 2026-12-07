@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.8.9 — 2026-12-07
+
+Cake was in the tab, and nothing was collecting it.
+
+Added
+
+- **`ops/run_tw_cake.sh` is Cake's supervisor, and the chain runs it.** Cake is a Taiwan-intake source that writes TW-Raw, the same tab as 104 — but until this release no supervisor ran it at all: `ops/run_tw_chunked.sh` crawls `--source onezerofour` only, `ops/run_chain.sh` calls only that supervisor for the three Taiwan ranges, and nothing under `ops/` mentioned Cake. The tab held no Cake rows because no run collected them, not because the source was broken.
+- **Cake chunks on the keyword axis.** Its crawl cannot be given a page span — the adapter takes a keyword and a page budget and always starts at page one, so `--start-page` does nothing for it. Each process therefore crawls one keyword, through the same `CAKE_KEYWORDS` override the 104 and JobStreet supervisors use, up to the range's page budget. The budget is the engine's `CAKE_MAX_PAGES` read at run time rather than written out a second time in the script.
+- **`ops/run_chain.sh` runs 104 and then Cake for every Taiwan range**, in that order: both write the same tab and cannot write it at the same time. Cake has no launchd label of its own — its supervisor runs inside the chain, so the chain stays the only thing that has to be torn down.
+- **`ops/reset_state.sh` clears the Cake state.** The state file holds the keyword that has been crawled, and the plan is fixed — so a round that reuses it skips every keyword and the postings that grew in the pool since the last round are never picked up.
+
+Fixed
+
+- **A crawl that stops at its page budget is not an unfinished chunk.** A Cake crawl that reaches its budget with postings still fresh reports `TRUNCATED`: that is the budget's limit, and it is recorded in the log so an acceptance check can see it, but it does not make the chunk unfinished. A chunk is unfinished when the crawl failed, and then it is not written into the state file, so the next run starts that keyword again.
+- **The new supervisor ran at all.** Its first run aborted on an unbound variable — the log line read a name that did not exist in the script — so the chunk never reached the state file and the supervisor exited 1 before it wrote a single row. The smoke test that caught it is a single keyword through `CAKE_KEYWORDS`, which is also how the supervisor is exercised on its own.
+
+- **A regression test pins the shape.** `tests/test_tw_cake_supervisor_v189.py` (14 tests) asserts the keyword axis, the budget and keyword list read from the engine, the TW-Raw target, the keyword state key, `--with-jd`, `TRUNCATED` treated as the budget and not a gap, the chain's order for all three Taiwan ranges, the reset covering the Cake state, and the new supervisor being a frozen supervisor the runtime receives.
+
+Frozen-blob movement: `ops/run_chain.sh` and `tests/test_plugin_sync_manifest_v183.py` changed and are re-pinned; `ops/run_tw_cake.sh` and `tests/test_tw_cake_supervisor_v189.py` are pinned for the first time. The freeze moves 20 → 21.
+
 ## v1.8.8 — 2026-12-07
 
 Cake answered with nearly half its results, and the crawler threw them away.

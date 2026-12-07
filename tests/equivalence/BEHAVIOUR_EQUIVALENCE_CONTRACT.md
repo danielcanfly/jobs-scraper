@@ -1,4 +1,4 @@
-# v1.8.8 Behaviour Equivalence Contract
+# v1.8.9 Behaviour Equivalence Contract
 
 This gate protects the five-source public source contract and the per-source
 adapter split.
@@ -409,3 +409,27 @@ authorized equivalence baseline.
     de-duplicates against the next run; a uuid is also inferred as source `cake` when a
     seen record carries no source field, so an external posting never falls back to the
     `unknown` identity.
+
+
+## Cake in the Taiwan flow (v1.8.9)
+
+69. A source that cannot be given a page span chunks on its keyword axis instead. The
+    Cake adapter takes a keyword and a page budget and always starts at page one, so
+    the Cake supervisor gives each process one keyword — through the `CAKE_KEYWORDS`
+    override — and a page budget, and the keyword is the unit of work. The budget is
+    the engine's `CAKE_MAX_PAGES` for the range, read from the engine rather than
+    written out a second time in the script.
+70. A crawl that stops at its page budget with postings still fresh is `TRUNCATED`,
+    which is the budget's limit and not a gap. It is recorded in the log so that an
+    acceptance check can see it, and it does not make the chunk an unfinished one. A
+    chunk is unfinished when the crawl failed, and then it is not written into the
+    state file, so the next run starts that keyword again.
+71. The state file holds the keyword that has been crawled. The plan is fixed, so a
+    round that reuses the state file skips every keyword — and the postings that grew
+    in the pool since the last round are never picked up. Every round of new crawling
+    therefore clears the state first, and the reset covers the Cake state as well as
+    the 104 one.
+72. Cake is part of the Taiwan flow: the chain runs 104 and then Cake for every
+    Taiwan range, in that order, because both write the same tab and cannot write it
+    at the same time. Cake has no launchd label of its own — its supervisor runs
+    inside the chain, so the chain is the only thing that has to be torn down.

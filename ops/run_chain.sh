@@ -7,9 +7,13 @@
 # 順序 (2026-11-24 Daniel 指定):
 #   0. 等 sg 14d (com.mavis.sg14 + com.mavis.sg14js) 跑完
 #   1. sg 30d  — LinkedIn (run_sg_chunked.sh, 只跑 linkedin) + JobStreet (run_sg_jobstreet.sh)
-#   2. tw 7d   — run_tw_chunked.sh
-#   3. tw 14d  — run_tw_chunked.sh
-#   4. tw 30d  — run_tw_chunked.sh
+#   2. tw 7d   — run_tw_chunked.sh (104) + run_tw_cake.sh (Cake)
+#   3. tw 14d  — run_tw_chunked.sh (104) + run_tw_cake.sh (Cake)
+#   4. tw 30d  — run_tw_chunked.sh (104) + run_tw_cake.sh (Cake)
+#
+# Cake 為什麼接在 104 後面 (v1.8.9): 兩個都寫 TW-Raw → 必須序列化;
+# 104 是 TW 的主力來源, Cake 是補充 → 先主力後補充。
+# Cake 沒有自己的 launchd label → 它的 supervisor 跑在這條鏈裡面。
 #
 # 為什麼自己寫鏈而不是排 5 個 launchd job:
 #   1. 五個任務都要寫同一張 Sheet (SG-Raw / TW-Raw) → 同時跑會搶 next_row
@@ -66,7 +70,7 @@ run_phase() {
 
 log ""
 log "=== CHAIN START (pid $$) job=$JOB ==="
-log "順序: 等 sg14 → sg 30d (linkedin+jobstreet) → tw 7d → tw 14d → tw 30d"
+log "順序: 等 sg14 → sg 30d (linkedin+jobstreet) → tw 7d (104+cake) → tw 14d (104+cake) → tw 30d (104+cake)"
 
 # ── 0. 等 sg 14d ─────────────────────────────────────────────────────────────
 wait_gone "com.mavis.sg14"
@@ -90,17 +94,29 @@ run_phase "tw-7d" /bin/bash "$SCRIPT_DIR/run_tw_chunked.sh" 7d
 TW7_RC=$?
 log "tw-7d exit=$TW7_RC"
 
+run_phase "tw-7d-cake" /bin/bash "$SCRIPT_DIR/run_tw_cake.sh" 7d
+TW7C_RC=$?
+log "tw-7d-cake exit=$TW7C_RC"
+
 run_phase "tw-14d" /bin/bash "$SCRIPT_DIR/run_tw_chunked.sh" 14d
 TW14_RC=$?
 log "tw-14d exit=$TW14_RC"
+
+run_phase "tw-14d-cake" /bin/bash "$SCRIPT_DIR/run_tw_cake.sh" 14d
+TW14C_RC=$?
+log "tw-14d-cake exit=$TW14C_RC"
 
 run_phase "tw-30d" /bin/bash "$SCRIPT_DIR/run_tw_chunked.sh" 30d
 TW30_RC=$?
 log "tw-30d exit=$TW30_RC"
 
+run_phase "tw-30d-cake" /bin/bash "$SCRIPT_DIR/run_tw_cake.sh" 30d
+TW30C_RC=$?
+log "tw-30d-cake exit=$TW30C_RC"
+
 log ""
 log "=== CHAIN DONE ==="
-log "exit code: sg30-linkedin=$LI_RC sg30-jobstreet=$JS_RC tw7=$TW7_RC tw14=$TW14_RC tw30=$TW30_RC"
+log "exit code: sg30-linkedin=$LI_RC sg30-jobstreet=$JS_RC tw7=$TW7_RC tw14=$TW14_RC tw30=$TW30_RC tw7cake=$TW7C_RC tw14cake=$TW14C_RC tw30cake=$TW30C_RC"
 log "(3 = 有缺口: 那個範圍有塊沒完成, 需要補跑; 其餘 0 = 完整)"
 
 launchctl remove "$JOB" 2>/dev/null

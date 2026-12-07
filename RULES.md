@@ -240,6 +240,18 @@ The Sheet round trip holds. The E column holds the full `job-listings/...` URL, 
 
 The page budget does not change and the range still decides how deep the crawl goes: `CAKE_MAX_PAGES` for 7d is 15 pages per keyword, and the coverage contract (per-keyword `COMPLETE` / `TRUNCATED` / `ERROR`, then global aggregation) is unchanged. The difference is that the pool those pages reach now contains the external postings as well.
 
+#### Cake runs as part of the Taiwan flow (2026-12-07, v1.8.9)
+
+Cake is a Taiwan-intake source and writes TW-Raw, the same tab as 104. Until v1.8.9 no supervisor ran it at all: `ops/run_tw_chunked.sh` crawls `--source onezerofour` only, `ops/run_chain.sh` calls only that supervisor for the three Taiwan ranges, and nothing under `ops/` mentioned Cake. The TW-Raw tab held no Cake rows because no run collected them, not because the source was broken.
+
+`ops/run_tw_cake.sh` is that supervisor, and `ops/run_chain.sh` runs 104 and then Cake for every Taiwan range — in that order, because both write the same tab and cannot write it at the same time.
+
+Cake's crawl cannot be given a page span: the adapter takes a keyword and a page budget and always starts at page one, so `--start-page` does nothing for it. Its chunking axis is therefore the keyword. Each process crawls one keyword — through the `CAKE_KEYWORDS` override, the same override the 104 and JobStreet supervisors use — up to the range's page budget, which is the engine's `CAKE_MAX_PAGES` read at run time rather than written out a second time in the script.
+
+A crawl that stops at its budget with postings still fresh is `TRUNCATED`. That is the budget's limit and not a gap: it is recorded in the log so an acceptance check can see it, and it does not make the chunk unfinished. A chunk is unfinished when the crawl failed, and then it is not written into the state file, so the next run starts that keyword again.
+
+The state file holds the keyword that has been crawled (`cake:product manager`). The plan is fixed, so a round that reuses the state file skips every keyword and the postings that grew in the pool since the last round are never picked up — `ops/reset_state.sh` therefore clears the Cake state as well as the 104 one.
+
 ## 4. Time ranges and crawl bounds
 
 Supported public ranges:
@@ -513,13 +525,13 @@ This release is a **single version line**. There is exactly one build of the scr
 
 | Artifact | Version | Notes |
 |---|---|---|
-| `sg_product_jobs.py` | `1.8.8` | `__version__` is authoritative for the engine |
-| `pyproject.toml` | `1.8.8` | package metadata |
-| `uv.lock` | `1.8.8` | locked dependency set; must match `pyproject.toml` |
-| `.minimax-plugin/plugin.json` | `1.8.8` | Mavis plugin manifest (lives in the plugin runtime) |
-| `.codex-plugin/plugin.json` | `1.8.8` | Codex plugin manifest |
-| `server.py`, `server_v1_1.py` | `1.8.8` | MCP server identity |
-| `skills/jobs-scraper/SKILL.md` | `1.8.8` | Agent Skill metadata |
+| `sg_product_jobs.py` | `1.8.9` | `__version__` is authoritative for the engine |
+| `pyproject.toml` | `1.8.9` | package metadata |
+| `uv.lock` | `1.8.9` | locked dependency set; must match `pyproject.toml` |
+| `.minimax-plugin/plugin.json` | `1.8.9` | Mavis plugin manifest (lives in the plugin runtime) |
+| `.codex-plugin/plugin.json` | `1.8.9` | Codex plugin manifest |
+| `server.py`, `server_v1_1.py` | `1.8.9` | MCP server identity |
+| `skills/jobs-scraper/SKILL.md` | `1.8.9` | Agent Skill metadata |
 
 Any change to one of these must be applied to all of them in the same commit. A version number that appears in more than one place is a single value, not several.
 
