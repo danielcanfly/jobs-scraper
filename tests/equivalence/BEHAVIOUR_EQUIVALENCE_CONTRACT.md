@@ -1,4 +1,4 @@
-# v1.8.7 Behaviour Equivalence Contract
+# v1.8.8 Behaviour Equivalence Contract
 
 This gate protects the five-source public source contract and the per-source
 adapter split.
@@ -377,3 +377,35 @@ authorized equivalence baseline.
     leaves the posting without a JD, and the Sheet writer skips it — and the list
     fetch keeps its own shape. What changed is that the request is now one a browser
     would send, so the postings that were being collected and then discarded come back.
+
+
+## Cake posting-shape invariants (v1.8.8)
+
+65. A source asks the API for what it wants and keeps what comes back. The Cake search
+    payload asks for `job_source: ["cake", "external"]`, and the API answers with two
+    shapes: a native posting that has a company page (`path` + `page.path`), and an
+    external posting — one Cake aggregates from another job board — that has none and
+    carries `id` (a uuid), `job_page_path` and `external_company` instead. Both shapes
+    are kept. A parser that keeps only the rows carrying both `path` and `page.path`
+    discards every external posting while reporting a coverage it does not have:
+    measured 2026-12-07 over 9 keywords × 3 pages, 54.4% of the rows were native and
+    45.6% were external and dropped.
+66. The three differences between the shapes are fixed, and they are the whole of the
+    adapter's knowledge of the shape. An external posting's identity is its uuid,
+    lowercased, read from `id` or from the uuid at the tail of `job_page_path` — either
+    one alone is enough, and a row with neither is dropped rather than given an empty
+    identity. Its URL is `https://www.cake.me{job_page_path}`, carried in `detail_url`
+    because there is no company page to build one from. Its company is
+    `external_company.name`. Its location is `locations[0]`, the same shape native rows
+    use.
+67. The detail fetch treats both shapes the same way: it uses `detail_url` when the
+    posting carries one and falls back to the list `description` exactly as it does for
+    a native posting, so a posting whose page cannot be read still keeps a JD. The page
+    budget, the per-keyword coverage states and the global aggregation are unchanged;
+    what changed is the size of the pool those pages reach.
+68. The Sheet round trip holds for both shapes. The E column holds the full
+    `job-listings/...` URL of an external posting and `parse_sheet_row_to_key` reads
+    the uuid back out of it, so an external posting written to the tab still
+    de-duplicates against the next run; a uuid is also inferred as source `cake` when a
+    seen record carries no source field, so an external posting never falls back to the
+    `unknown` identity.

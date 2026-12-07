@@ -217,11 +217,90 @@ def text_from_html(html: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+#: Cake 的 external postings (job_source="external") 沒有公司頁面, 但帶著自己的
+#: /job-listings/{slug}-{uuid} 路徑。uuid 就是那筆職缺在 Cake 資料庫裡的身分。
+EXTERNAL_JOB_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+
+
+def external_job_id(row: dict) -> str:
+    """external posting 的穩定 identifier (uuid, 小寫)。
+
+    來源是 `id`, 或是 `job_page_path` 的尾端 uuid —— 兩者是同一個值。
+    回空字串代表這列沒有可用的身分, 呼叫端要把它丟掉。
+    """
+    for candidate in (row.get("id"), row.get("job_page_path")):
+        if not candidate:
+            continue
+        m = EXTERNAL_JOB_ID_RE.search(str(candidate))
+        if m:
+            return m.group(0).lower()
+    return ""
+
+
+def _parse_external_row(row: dict, keyword: str, *, extract_work_mode: Callable[..., str]) -> dict | None:
+    """把一列 external posting 轉成內部 job dict。
+
+    跟 native posting 的差別只有三個地方:
+
+      - 身分是 uuid, 不是 `companies/{page}/jobs/{path}` 的 path
+      - URL 是 ``https://www.cake.me{job_page_path}``, 不是 ``/companies/.../jobs/...``
+      - 公司名在 ``external_company.name``, 不是 ``page.name``
+
+    其他欄位 (title / locations / description / content_updated_at) 形狀相同。
+    """
+    job_id = external_job_id(row)
+    job_page_path = str(row.get("job_page_path") or "")
+    if not job_id or not job_page_path:
+        return None
+    company_row = row.get("external_company") or {}
+    company = ""
+    if isinstance(company_row, dict):
+        company = company_row.get("name") or ""
+    else:
+        company = str(company_row)
+    locs = row.get("locations") or []
+    loc = locs[0] if isinstance(locs, list) and locs else ""
+    detail_url = f"{WEB_BASE}{job_page_path}" if job_page_path.startswith("/") else f"{WEB_BASE}/{job_page_path}"
+    description = row.get("description") or ""
+    title = (row.get("title") or "").strip()
+    return {
+        "job_id": job_id,
+        "path": job_id,
+        "title": title,
+        "company": company,
+        "location": loc,
+        "posted_at": row.get("content_updated_at", ""),
+        "url": detail_url,
+        # detail fetch 用這個 (external 沒有公司頁面, 不能用 build_detail_url)
+        "detail_url": detail_url,
+        "work_mode": extract_work_mode(description, title),
+        "source": SOURCE,
+        "keyword_used": keyword,
+        "page_path": "",
+        "page_name": company,
+        "job_source": row.get("job_source", ""),
+        "job_type": row.get("job_type", ""),
+        "seniority_level": row.get("seniority_level", ""),
+        "content_updated_at": row.get("content_updated_at", ""),
+        "description": description,
+        "highlighted_title": row.get("highlighted_title", ""),
+        "highlighted_description": row.get("highlighted_description", ""),
+    }
+
+
 def parse_search_page(data: dict, keyword: str, *, extract_work_mode: Callable[..., str]) -> list[dict]:
     """從 Cake search API JSON 轉成內部 job dict。
 
     `extract_work_mode` is injected: the work-mode rules are engine-wide and
     must keep exactly one implementation.
+
+    兩種 posting 都要留下 (2026-12-07):
+      - native (``job_source="cake"``): 有公司頁面, 走 ``/companies/{page}/jobs/{path}``
+      - external (``job_source="external"``): 沒有公司頁面, 走自己的
+        ``/job-listings/{slug}-{uuid}``
+
+    之前只留 native: external 的列沒有 ``path`` 跟 ``page.path``, 於是被整個丟掉 →
+    Cake 搜尋結果裡 45.6% 從來沒有進過 Sheet (2026-12-07 實測 9 keyword × 3 頁)。
     """
     jobs_raw = data.get("data") or []
     out = []
@@ -230,6 +309,10 @@ def parse_search_page(data: dict, keyword: str, *, extract_work_mode: Callable[.
         page = j.get("page") or {}
         page_path = page.get("path") or ""
         if not job_path or not page_path:
+            ext = _parse_external_row(j, keyword, extract_work_mode=extract_work_mode)
+            if ext is None:
+                continue
+            out.append(ext)
             continue
         description = j.get("description") or ""
         locs = j.get("locations") or []
@@ -246,6 +329,10 @@ def parse_search_page(data: dict, keyword: str, *, extract_work_mode: Callable[.
                 "location": loc,
                 "posted_at": j.get("content_updated_at", ""),
                 "url": build_detail_url(page_path, job_path),
+                # native 的 detail URL 由 page_path + job_path 組成 (fetch_jd 會自己組);
+                # external 沒有公司頁面, 要靠這個欄位帶自己的 /job-listings/... 路徑。
+                # 兩種 posting 的 job dict 形狀因此一致。
+                "detail_url": "",
                 "work_mode": extract_work_mode(description, j.get("title", "")),
                 "source": SOURCE,
                 "keyword_used": keyword,
@@ -280,13 +367,16 @@ def fetch_jd(job: dict | str, page_path: str | None = None, *, session) -> dict:
         company = job.get("company", "") or (job.get("page") or {}).get("name", "")
         location = job.get("location", "")
         description = job.get("description") or job.get("highlighted_description") or ""
+        # external postings 沒有公司頁面 → 它帶自己的 detail_url (2026-12-07)
+        explicit_detail_url = job.get("detail_url") or ""
     else:
         job_path = str(job)
         title = ""
         company = ""
         location = ""
         description = ""
-    detail_url = build_detail_url(page_path, job_path) if page_path and job_path else ""
+        explicit_detail_url = ""
+    detail_url = explicit_detail_url or (build_detail_url(page_path, job_path) if page_path and job_path else "")
 
     # 1) 先試 public HTML
     if detail_url:

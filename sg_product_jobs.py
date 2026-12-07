@@ -14,7 +14,7 @@ back-compat 保留: JORA_BASE 常數、`build_e_formula("jora", ...)` 分支、
 Single source of truth: RULES.md (4 種 URL, MAX_PAGES, skip list, sheet 11 欄, dedup, visa)
 """
 
-__version__ = "1.8.7"  # 2026-12-07: JobStreet detail 改用 impersonation 的 UA (裸 UA 觸發 Cloudflare 403)
+__version__ = "1.8.8"  # 2026-12-07: Cake external postings (job_source=external) 不再被整批丟掉
 
 # 原始 module 註解保留:
 # LinkedIn Guest API — 新加坡 Product 系列職缺
@@ -1216,6 +1216,7 @@ def _infer_source_from_job_id(job_id: str) -> str:
     - 32-char hex → jora (DEPRECATED 2026-09-09: Jora SG 關站, 保留給舊 seen_jds.jsonl entries)
     - 純數字 → linkedin (舊資料兼容；jobstreet 會在 record 內帶 source)
     - Cake path 常是長 hyphenated slug + hex tail
+    - Cake external posting 是 uuid (2026-12-07)
     """
     # DEPRECATED 2026-09-09: jora 推斷保留給舊 seen_jds.jsonl / *_jd.json 內的歷史 entries,
     # 確保 ~885 筆歷史 jora jobs 仍能被 dedup 識別 (active crawling 不再產 jora)
@@ -1224,6 +1225,13 @@ def _infer_source_from_job_id(job_id: str) -> str:
     if re.fullmatch(r"\d+", job_id or ""):
         return "linkedin"
     if job_id and job_id.count("-") >= 2 and re.search(r"-[a-f0-9]{16,}$", job_id):
+        return "cake"
+    # Cake external posting (2026-12-07): uuid 身分, 不是 companies/{page}/jobs/{path}
+    if job_id and re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+        job_id,
+        re.IGNORECASE,
+    ):
         return "cake"
     return "unknown"
 
@@ -1456,6 +1464,7 @@ def build_e_formula(source: str, job_id: str, url: str = "") -> str:
     - jobstreet:   =HYPERLINK(".../job/{id}", ".../job/{id}")  (2026-08-23 從 slug-id 改純 id)
     - onezerofour: =HYPERLINK(".../job/{slug}", ".../job/{slug}")  (2026-08-29 整合)
     - cake:        =HYPERLINK(".../companies/{page}/jobs/{path}", "same URL")
+                   (external postings 2026-12-07: =HYPERLINK(".../job-listings/{slug}-{uuid}", "same URL"))
     """
     if source == "jora":
         # DEPRECATED 2026-09-09: Jora SG 關站, 保留這個 branch 讓既有 ~885 筆 sheet rows 的 E 欄
@@ -1478,7 +1487,7 @@ def parse_sheet_row_to_key(row: list[str]) -> tuple[str, str] | None:
     輸入 row 格式: [A=New, B='', C=date, D=source_label, E=URL, F=company, G=title, H=JD, I=loc, J=wm, K=visa]
     D 欄解 source: "LinkedIn / Minimax" → linkedin, "Jora / Minimax" → jora  (DEPRECATED back-compat),
                    "JobStreet / Minimax" → jobstreet, "Cake / Minimax" → cake
-    E 欄解 job_id: 依 source 不同用不同 regex (LinkedIn digit / jobPosting/digit / Jora 32-hex / JobStreet /job/digit / Cake companies/.../jobs/...)
+    E 欄解 job_id: 依 source 不同用不同 regex (LinkedIn digit / jobPosting/digit / Jora 32-hex / JobStreet /job/digit / Cake companies/.../jobs/... / Cake external job-listings/...-{uuid})
 
     DEPRECATED 2026-09-09: jora 解析邏輯保留給既有 ~885 筆 sheet rows, 確保 dedup 仍能 round-trip
     (active crawling 不再產 jora jobs)。
@@ -1515,6 +1524,16 @@ def parse_sheet_row_to_key(row: list[str]) -> tuple[str, str] | None:
     m = re.search(r"/jobs/([^/?#]+)", cell)
     if m and "cake.me" in cell.lower():
         return ("cake", m.group(1))
+    # Cake external posting: /job-listings/{slug}-{uuid} (2026-12-07)
+    # external postings 沒有公司頁面, 身分是 uuid → 從 URL 尾端的 uuid 還原
+    if "/job-listings/" in cell.lower():
+        m = re.search(
+            r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
+            cell,
+            re.IGNORECASE,
+        )
+        if m:
+            return ("cake", m.group(1).lower())
     # DEPRECATED 2026-09-09: Jora SG 關站, 保留 32-char hex 解析給舊 sheet rows dedup
     # (active crawling 不再產 jora, 但舊 ~885 筆仍要在 dedup 邏輯裡 round-trip)
     m = re.search(r"([a-f0-9]{32})/?(?:\?|$)", cell)

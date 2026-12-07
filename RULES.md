@@ -219,6 +219,27 @@ Global coverage is aggregated from every keyword result. All clean complete work
 
 Cake-specific backoff (30/60/90s) and its own inter-request sleep apply on top of the shared retry pattern.
 
+#### Cake postings come in two shapes (2026-12-07, v1.8.8)
+
+The Cake search API answers with two kinds of row, and the search payload asks for both (`job_source: ["cake", "external"]`):
+
+| Shape | `job_source` | Identity | Company page | Detail URL |
+|---|---|---|---|---|
+| native | `cake` | `path` (`{uuid}-{slug}-{hex}`) | `page.path` | `https://www.cake.me/companies/{page}/jobs/{path}` |
+| external | `external` | `id` (uuid) | none — `external_company.name` | `https://www.cake.me{job_page_path}` (`/job-listings/{slug}-{uuid}`) |
+
+An external row has no `path` and no `page`; it carries `id`, `job_page_path` and `external_company` instead. A parser that keeps only rows with both `path` and `page.path` therefore drops every external posting — measured 2026-12-07 over 9 keywords × 3 pages (270 raw rows): **54.4% native kept, 45.6% external silently discarded**. The symptom is a quiet zero: "director of product" and "產品總監" each returned a full page of external rows and produced nothing, while the coverage verdict said `COMPLETE` because the cutoff boundary was proved.
+
+Both shapes are kept. The three differences are fixed and are the whole of the adapter's knowledge of the shape:
+
+- **Identity** — an external posting's identity is its uuid, lowercased. It is read from `id`, or from the uuid at the tail of `job_page_path`; either one alone is enough. A row with neither is dropped rather than given an empty identity.
+- **URL** — an external posting's URL is `https://www.cake.me{job_page_path}`, and the job dict carries it in `detail_url` because there is no company page to build a URL from. The detail fetch uses `detail_url` when present and falls back to the list `description` exactly as it does for native postings.
+- **Company** — an external posting's company is `external_company.name`; its location is `locations[0]`, the same shape native rows use.
+
+The Sheet round trip holds. The E column holds the full `job-listings/...` URL, and `parse_sheet_row_to_key` reads the uuid back out of it, so an external posting written to the tab still de-duplicates against the next run. A uuid is also inferred as source `cake` when a seen record carries no source field, so an external posting never falls back to the `unknown` identity.
+
+The page budget does not change and the range still decides how deep the crawl goes: `CAKE_MAX_PAGES` for 7d is 15 pages per keyword, and the coverage contract (per-keyword `COMPLETE` / `TRUNCATED` / `ERROR`, then global aggregation) is unchanged. The difference is that the pool those pages reach now contains the external postings as well.
+
 ## 4. Time ranges and crawl bounds
 
 Supported public ranges:
@@ -492,13 +513,13 @@ This release is a **single version line**. There is exactly one build of the scr
 
 | Artifact | Version | Notes |
 |---|---|---|
-| `sg_product_jobs.py` | `1.8.7` | `__version__` is authoritative for the engine |
-| `pyproject.toml` | `1.8.7` | package metadata |
-| `uv.lock` | `1.8.7` | locked dependency set; must match `pyproject.toml` |
-| `.minimax-plugin/plugin.json` | `1.8.7` | Mavis plugin manifest (lives in the plugin runtime) |
-| `.codex-plugin/plugin.json` | `1.8.7` | Codex plugin manifest |
-| `server.py`, `server_v1_1.py` | `1.8.7` | MCP server identity |
-| `skills/jobs-scraper/SKILL.md` | `1.8.7` | Agent Skill metadata |
+| `sg_product_jobs.py` | `1.8.8` | `__version__` is authoritative for the engine |
+| `pyproject.toml` | `1.8.8` | package metadata |
+| `uv.lock` | `1.8.8` | locked dependency set; must match `pyproject.toml` |
+| `.minimax-plugin/plugin.json` | `1.8.8` | Mavis plugin manifest (lives in the plugin runtime) |
+| `.codex-plugin/plugin.json` | `1.8.8` | Codex plugin manifest |
+| `server.py`, `server_v1_1.py` | `1.8.8` | MCP server identity |
+| `skills/jobs-scraper/SKILL.md` | `1.8.8` | Agent Skill metadata |
 
 Any change to one of these must be applied to all of them in the same commit. A version number that appears in more than one place is a single value, not several.
 

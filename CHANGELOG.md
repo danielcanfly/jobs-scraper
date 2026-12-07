@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.8.8 — 2026-12-07
+
+Cake answered with nearly half its results, and the crawler threw them away.
+
+Fixed
+
+- **Both of Cake's posting shapes are kept.** The search API answers with two kinds of row and the payload asks for both (`job_source: ["cake", "external"]`): a native posting has a company page (`path` + `page.path`), an external posting — one Cake aggregates from another job board — has none, and carries `id` (a uuid), `job_page_path` (`/job-listings/{slug}-{uuid}`) and `external_company` instead. The parser kept only rows with both `path` and `page.path`, so every external posting was dropped on the floor.
+- **The three differences between the shapes are fixed, and they are the whole of the adapter's knowledge of the shape.** An external posting's identity is its uuid, lowercased, read from `id` or from the uuid at the tail of `job_page_path`; its URL is `https://www.cake.me{job_page_path}`, carried in `detail_url` because there is no company page to build one from; its company is `external_company.name`. Its location is `locations[0]`, the same shape native rows use.
+- **The detail fetch treats both shapes the same way.** It uses `detail_url` when the posting carries one and falls back to the list `description` exactly as it does for a native posting, so a posting whose page cannot be read still keeps a JD.
+- **The Sheet round trip holds.** The E column holds the full `job-listings/...` URL and `parse_sheet_row_to_key` reads the uuid back out of it, so an external posting written to the tab still de-duplicates against the next run. A uuid is also inferred as source `cake` when a seen record carries no source field, so an external posting never falls back to the `unknown` identity.
+
+Measured on 2026-12-07, 9 keywords × 3 pages, 270 raw rows:
+
+| Row shape | Rows | Kept |
+|---|---|---|
+| native (`cake`) | 147 (54.4%) | **all** |
+| external | 123 (45.6%) | **none — before this release** |
+
+The symptom is a quiet zero rather than an error, which is why it is worth naming here. "director of product" and "產品總監" each returned a page of nothing but external rows and produced no postings at all, while the coverage verdict said `COMPLETE`: the cutoff boundary had been proved, because the boundary is proved by what the API returns, not by what the parser kept. A source that asks the API for two kinds of rows and then discards one of them is not collecting less than it was asked for — it is reporting a coverage it did not have.
+
+- **A regression test pins it.** `tests/test_cake_external_postings.py` (12 tests) asserts both shapes survive the parser, that the external identity, URL and company are the fixed ones above, that a row with neither shape is still dropped, and that an external URL round trips to the same `(source, job_id)` key.
+
+No frozen blob changed: the Cake adapter is not one of the pinned files. The freeze moves 19 → 20 to re-pin the contract and to include the new test.
+
 ## v1.8.7 — 2026-12-07
 
 The JobStreet round wrote nothing, and every chunk said it had finished.
