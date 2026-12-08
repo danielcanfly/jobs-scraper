@@ -14,7 +14,7 @@ back-compat 保留: JORA_BASE 常數、`build_e_formula("jora", ...)` 分支、
 Single source of truth: RULES.md (4 種 URL, MAX_PAGES, skip list, sheet 11 欄, dedup, visa)
 """
 
-__version__ = "1.8.9"  # 2026-12-07: Cake 進到台灣的標準抓取流程 (ops/run_tw_cake.sh + run_chain.sh)
+__version__ = "1.8.10"  # 2026-12-08: Cake 頁數預算改用實測值 (量到 API 自己的 50 頁天花板)
 
 # 原始 module 註解保留:
 # LinkedIn Guest API — 新加坡 Product 系列職缺
@@ -156,8 +156,11 @@ CAKE_SHEET_SOURCE_LABEL = _cake.SHEET_SOURCE_LABEL
 CAKE_KEYWORDS = _cake.keywords()
 # Cake API 本身沒有捕捉到穩定的 time filter；這裡仍沿用 range→max_pages 的節流方式，
 # 只是 page budget，不是時間窗。client-side 會用 content_updated_at 過濾 (見 crawl_cake_list)。
-# 14d/21d/30d 從 ONEZEROFOUR_MAX_PAGES 對齊降一階 (cake server 對高 page 429 敏感, 2026-08-30 實測)
+# 預算是量的 (2026-12-08 實測每個 keyword 的時間窗邊界頁): 深 range 一律給到 Cake
+# search API 自己的 50 頁天花板, crawl 仍然在真正的邊界停下來。
 CAKE_MAX_PAGES = _cake.MAX_PAGES
+# Cake search API 對一個 keyword 最多給 50 頁 —— 這是 API 自己的天花板, 不是本專案的選擇。
+CAKE_LIST_PAGE_CEILING = _cake.LIST_PAGE_CEILING
 # Client-side time filter (content_updated_at 對 cutoff 過濾)
 # Repair9 P1-02: 1h 改 1 hour (不是 1 day); 24h/3d/7d/14d/21d/30d 維持 days
 # 注意: content_updated_at 精度是秒級 (ISO 8601 UTC), 但 Cake API 沒 h/m 級的時間窗 server filter

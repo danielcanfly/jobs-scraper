@@ -273,7 +273,7 @@ def test_max_pages_is_threaded_to_the_crawler(monkeypatch):
 def test_max_pages_none_falls_back_to_the_range_table(monkeypatch):
     _install_list_fake(monkeypatch, response=_page([_job()], total_pages=1))
     out = M.crawl_cake_list("7d", max_pages=None, keywords=["PM"])
-    assert out["max_pages_used"] == M.CAKE_MAX_PAGES["7d"] == 15
+    assert out["max_pages_used"] == M.CAKE_MAX_PAGES["7d"] == M.CAKE_LIST_PAGE_CEILING
 
 
 def test_max_pages_none_without_range_defaults_to_fifteen(monkeypatch):

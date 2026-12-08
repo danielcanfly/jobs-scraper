@@ -238,7 +238,7 @@ Both shapes are kept. The three differences are fixed and are the whole of the a
 
 The Sheet round trip holds. The E column holds the full `job-listings/...` URL, and `parse_sheet_row_to_key` reads the uuid back out of it, so an external posting written to the tab still de-duplicates against the next run. A uuid is also inferred as source `cake` when a seen record carries no source field, so an external posting never falls back to the `unknown` identity.
 
-The page budget does not change and the range still decides how deep the crawl goes: `CAKE_MAX_PAGES` for 7d is 15 pages per keyword, and the coverage contract (per-keyword `COMPLETE` / `TRUNCATED` / `ERROR`, then global aggregation) is unchanged. The difference is that the pool those pages reach now contains the external postings as well.
+The page budget does not change in this release and the range still decides how deep the crawl goes: `CAKE_MAX_PAGES` for 7d is 15 pages per keyword, and the coverage contract (per-keyword `COMPLETE` / `TRUNCATED` / `ERROR`, then global aggregation) is unchanged. The difference is that the pool those pages reach now contains the external postings as well. (v1.8.10 replaced that budget with a measured one — see "Cake's depth is measured, not aligned" below.)
 
 #### Cake runs as part of the Taiwan flow (2026-12-07, v1.8.9)
 
@@ -251,6 +251,40 @@ Cake's crawl cannot be given a page span: the adapter takes a keyword and a page
 A crawl that stops at its budget with postings still fresh is `TRUNCATED`. That is the budget's limit and not a gap: it is recorded in the log so an acceptance check can see it, and it does not make the chunk unfinished. A chunk is unfinished when the crawl failed, and then it is not written into the state file, so the next run starts that keyword again.
 
 The state file holds the keyword that has been crawled (`cake:product manager`). The plan is fixed, so a round that reuses the state file skips every keyword and the postings that grew in the pool since the last round are never picked up — `ops/reset_state.sh` therefore clears the Cake state as well as the 104 one.
+
+#### Cake's depth is measured, not aligned (2026-12-08, v1.8.10)
+
+The page budget used to be a guess aligned to the 104 adapter's numbers. It is now measured against Cake's own pool.
+
+Cake's search API sorts by `latest`, so a keyword's time window **closes on a page**: the first page whose postings are older than the cutoff. The API serves any page on request, so the boundary can be measured by jumping straight to a page and reading its oldest `content_updated_at` — no scan from page one is needed. Measured 2026-12-08, the deepest keyword of each range:
+
+| range | old budget | deepest boundary | keyword | what the old budget missed |
+|---|---|---|---|---|
+| 1h | 1 | page 1 | all | nothing |
+| 24h | 4 | page 1 | all | nothing |
+| 3d | 7 | page 1 | all | nothing |
+| 7d | 15 | page 48 | director of product | 33 pages ≈ 330 raw postings |
+| 14d | 15 | past the last page | director of product | 35 pages |
+| 21d | 20 | past the last page | director of product | 30 pages |
+| 30d | 25 | past the last page | director of product, product director | 25 pages |
+
+Eight of the nine keywords close their window on page one, so a deeper budget costs them nothing — the crawl stops at the boundary either way. Only the keywords whose boundary is past the budget pay for the extra pages.
+
+**The ceiling is the source's own.** Cake's search API serves at most **50 pages** for one keyword (`total_pages` = 50 at ten rows a page). A keyword whose window is still open at page 50 has content the list API cannot serve at all: no budget reaches it, and that is a ceiling of the source rather than a gap in the crawl. The deep ranges therefore budget the ceiling itself — `CAKE_MAX_PAGES` for 7d, 14d, 21d and 30d is 50, `CAKE_LIST_PAGE_CEILING` is the engine's name for it — and the crawl still stops at the boundary it measured. The short ranges keep their own small budgets: their windows close on page one, so a deeper budget would only cost time.
+
+A budget is not a window. Without a range there is no cutoff and therefore no boundary to stop at, so the no-range budget stays a throttle and keeps its own value (`NO_RANGE_MAX_PAGES`).
+
+#### A tag that got no Release can still be released (2026-12-08, v1.8.10)
+
+The GitHub Release object for a tag is created by the `release` job in `.github/workflows/ci.yml`, which runs when GitHub starts a workflow for the tag push. On **2026-12-07 19:19Z** GitHub's own Actions disruption was starting (incident opened 19:29Z): the main push's run was created and died at startup (`startup_failure`, no jobs), the tag push produced **no run record at all**, and v1.8.9 ended with a pushed tag and **no Release object**. The tag is still there, and a Release is a record — it can be built afterwards without moving the published tag object and without a credential of anyone's.
+
+The workflow therefore takes a manual dispatch that names the tag:
+
+```text
+Actions → ci → Run workflow → tag: v1.8.9
+```
+
+The dispatched run checks the named tag out, so the tests that guard it are that tag's own tests, and the same release job releases the tag by name. The tag push path is unchanged: a pushed tag still releases itself. The workflow reads only the token GitHub mints (`secrets.GITHUB_TOKEN`), and `contents: write` stays on the release job alone.
 
 ## 4. Time ranges and crawl bounds
 
@@ -525,13 +559,13 @@ This release is a **single version line**. There is exactly one build of the scr
 
 | Artifact | Version | Notes |
 |---|---|---|
-| `sg_product_jobs.py` | `1.8.9` | `__version__` is authoritative for the engine |
-| `pyproject.toml` | `1.8.9` | package metadata |
-| `uv.lock` | `1.8.9` | locked dependency set; must match `pyproject.toml` |
-| `.minimax-plugin/plugin.json` | `1.8.9` | Mavis plugin manifest (lives in the plugin runtime) |
-| `.codex-plugin/plugin.json` | `1.8.9` | Codex plugin manifest |
-| `server.py`, `server_v1_1.py` | `1.8.9` | MCP server identity |
-| `skills/jobs-scraper/SKILL.md` | `1.8.9` | Agent Skill metadata |
+| `sg_product_jobs.py` | `1.8.10` | `__version__` is authoritative for the engine |
+| `pyproject.toml` | `1.8.10` | package metadata |
+| `uv.lock` | `1.8.10` | locked dependency set; must match `pyproject.toml` |
+| `.minimax-plugin/plugin.json` | `1.8.10` | Mavis plugin manifest (lives in the plugin runtime) |
+| `.codex-plugin/plugin.json` | `1.8.10` | Codex plugin manifest |
+| `server.py`, `server_v1_1.py` | `1.8.10` | MCP server identity |
+| `skills/jobs-scraper/SKILL.md` | `1.8.10` | Agent Skill metadata |
 
 Any change to one of these must be applied to all of them in the same commit. A version number that appears in more than one place is a single value, not several.
 

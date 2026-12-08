@@ -9,6 +9,18 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
+  # A published tag becomes a Release through the release job below, and that job
+  # only runs when GitHub starts a workflow for the tag push. When GitHub does not
+  # start one — the 2026-12-07 Actions disruption left v1.8.9 with a tag and no
+  # Release object — the tag is still there and can still be released. This
+  # trigger names the tag, so the Release can be built later without moving the
+  # tag object and without a credential of anyone's.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag whose GitHub Release should be built (e.g. v1.8.9)"
+        required: true
+        type: string
 
 jobs:
   test:
@@ -21,6 +33,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # A dispatched run checks out the tag it was asked to release, so the
+          # tests that guard it are the tag's own tests.
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -121,17 +137,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: test
-    if: startsWith(github.ref, 'refs/tags/v')
+    # A tag push releases itself; a dispatched run releases the tag it was given.
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Create the GitHub Release for this tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tag="${GITHUB_REF_NAME}"
+          tag="${{ inputs.tag || github.ref_name }}"
           notes="$(awk -v want="## ${tag} " '
             index($0, want) == 1 { grab = 1; next }
             grab && /^## / { exit }

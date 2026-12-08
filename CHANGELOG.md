@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.8.10 — 2026-12-08
+
+Cake's budget was a guess, and a tag was left with no Release at all.
+
+Fixed
+
+- **Cake's page budget is measured against Cake's own pool.** The budget used to be aligned to the 104 adapter's numbers: 15 pages at 7d and 14d, 20 at 21d, 25 at 30d. Cake's search API sorts by `latest`, so a keyword's time window closes on a page — the first page whose postings are older than the cutoff — and the budget has to reach that page. Measured 2026-12-08 by jumping straight to a page and reading its oldest `content_updated_at` (the API serves any page on request, so the boundary never has to be reached by scanning from page one): eight of the nine keywords close their window on page one, so a deeper budget costs them nothing, while "director of product" closes it on page 48 at 7d and past the last page the API serves at 14d, 21d and 30d. The old budgets stopped 33, 35, 30 and 25 pages short of it — 33 pages is roughly 330 raw postings, more than the whole 7d Cake round wrote into the tab. The deep ranges now budget the ceiling itself (50 pages per keyword), the crawl still stops at the boundary it measured, and `CAKE_LIST_PAGE_CEILING` is the engine's name for that ceiling. A keyword whose window is still open at page 50 has content the list API cannot serve at all: that is a ceiling of the source, not a gap in the crawl. `1h`, `24h` and `3d` keep their own small budgets — their windows close on page one, and a deeper budget would only cost time — and the budget without a range stays a throttle at 15, because without a cutoff there is no boundary to stop at.
+- **A tag that got no Release can still be released.** The Release object for a tag is created by the `release` job in `.github/workflows/ci.yml`, and that job runs when GitHub starts a workflow for the tag push. On 2026-12-07 19:19Z GitHub's own Actions disruption was starting: the main push's run was created and died at startup (`startup_failure`, no jobs), the tag push produced no run record at all, and v1.8.9 ended with a pushed tag and no Release object. The tag is still there, and a Release is a record — it can be built afterwards without moving the published tag object and without a credential of anyone's. The workflow now takes a manual dispatch that names the tag: the dispatched run checks that tag out, so the tests that guard it are the tag's own tests, and the same release job releases the tag by name. The tag push path is unchanged, and the workflow reads only the token GitHub mints.
+
+Frozen-blob movement: `tests/equivalence/BEHAVIOUR_EQUIVALENCE_CONTRACT.md` changed and is re-pinned; `tests/test_cake_depth_v1810.py` and `tests/test_ci_release_trigger_v1810.py` are pinned for the first time. The freeze moves 21 → 22.
+
 ## v1.8.9 — 2026-12-07
 
 Cake was in the tab, and nothing was collecting it.

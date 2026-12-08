@@ -73,18 +73,33 @@ BACKOFF = [30, 60, 90]
 SLEEP_MIN = 3.0
 SLEEP_MAX = 10.0
 
+#: Cake 的 search API 對一個 keyword 最多給 50 頁 (total_pages = 50, 每頁 10 筆)。
+#: 時間窗還沒關的 keyword, 第 50 頁之後就不可達了 —— 預算再大也拿不到那一段。
+LIST_PAGE_CEILING = 50
+
 # Cake API 本身沒有捕捉到穩定的 time filter；這裡仍沿用 range→max_pages 的節流方式，
 # 只是 page budget，不是時間窗。client-side 會用 content_updated_at 過濾 (見 crawl_list)。
-# 14d/21d/30d 從 ONEZEROFOUR_MAX_PAGES 對齊降一階 (cake server 對高 page 429 敏感, 2026-08-30 實測)
+#
+# 預算改成量的 (2026-12-08 實測: 跳頁讀每頁最舊的 content_updated_at, 找時間窗邊界頁)
+#   range   舊預算   邊界頁      結論
+#   7d      15       48          舊預算漏 33 頁 (≈330 筆 raw 職缺)
+#   14d     15       >50         舊預算漏 35 頁, 邊界在 API 天花板之外 → 不可達
+#   21d     20       >50         同上
+#   30d     25       30          舊預算漏 5 頁
+# 九個 keyword 裡有八個的邊界在第 1 頁 → crawl 在邊界就停 → 加深對它們零成本,
+# 所以深 range 一律給到 API 的天花板: crawl 還是會在真正的邊界停下來。
 MAX_PAGES = {
     "1h": 1,
     "24h": 4,
     "3d": 7,
-    "7d": 15,
-    "14d": 15,
-    "21d": 20,
-    "30d": 25,
+    "7d": LIST_PAGE_CEILING,
+    "14d": LIST_PAGE_CEILING,
+    "21d": LIST_PAGE_CEILING,
+    "30d": LIST_PAGE_CEILING,
 }
+
+# 沒有 range 就沒有 cutoff → 沒有邊界可以停 → 預算只是節流, 不是深度。維持舊值。
+NO_RANGE_MAX_PAGES = 15
 
 # Client-side time filter (content_updated_at 對 cutoff 過濾)
 # 1h 改 1 hour (不是 1 day); 24h/3d/7d/14d/21d/30d 維持 days
@@ -568,9 +583,9 @@ def crawl_list(
         keywords = module_keywords()
     if max_pages is None:
         if daterange is not None:
-            max_pages = MAX_PAGES.get(daterange, 15)
+            max_pages = MAX_PAGES.get(daterange, NO_RANGE_MAX_PAGES)
         else:
-            max_pages = 15
+            max_pages = NO_RANGE_MAX_PAGES
 
     cutoff = None
     if daterange is not None and daterange in TIME_FILTER:

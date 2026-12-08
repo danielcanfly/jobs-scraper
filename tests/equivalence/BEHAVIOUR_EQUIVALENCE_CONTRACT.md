@@ -1,4 +1,4 @@
-# v1.8.9 Behaviour Equivalence Contract
+# v1.8.10 Behaviour Equivalence Contract
 
 This gate protects the five-source public source contract and the per-source
 adapter split.
@@ -433,3 +433,34 @@ authorized equivalence baseline.
     Taiwan range, in that order, because both write the same tab and cannot write it
     at the same time. Cake has no launchd label of its own — its supervisor runs
     inside the chain, so the chain is the only thing that has to be torn down.
+
+## Cake page depth and a tag that got no Release (v1.8.10)
+
+73. A source's page budget is measured against its own pool, not aligned to
+    another source's numbers. Cake's search API sorts by `latest`, so a
+    keyword's time window closes on a page — the first page whose postings are
+    older than the cutoff — and the budget has to reach that page. Measured
+    2026-12-08: eight of the nine keywords close their window on page one, so
+    a deeper budget costs them nothing, while "director of product" closes it
+    on page 48 at 7d and past the last page the API serves at 14d, 21d and 30d.
+    The old budgets — 15 pages at 7d and 14d, 20 at 21d, 25 at 30d — stopped
+    33, 35, 30 and 25 pages short of it.
+74. The ceiling is the source's own. Cake's search API serves at most 50 pages
+    for one keyword (`total_pages` = 50 at ten rows a page), so a keyword whose
+    window is still open at page 50 has content the list API cannot serve at
+    all: no budget reaches it, and that is a ceiling of the source rather than
+    a gap in the crawl. The deep ranges therefore budget the ceiling itself,
+    and the crawl still stops at the boundary it measured.
+75. A budget is not a window. Without a range there is no cutoff and therefore
+    no boundary to stop at, so the budget there stays a throttle and keeps its
+    own small value; the range budgets and the no-range budget are separate
+    numbers.
+76. A tag that got no Release can still be released. The release job turns a
+    tag into a Release, and it runs when GitHub starts a workflow for the tag
+    push; when GitHub starts none — the 2026-12-07 Actions disruption left
+    v1.8.9 with a pushed tag and no Release object at all — the tag is still
+    there and the Release can be built afterwards. The workflow takes a manual
+    dispatch that names the tag: the run checks that tag out, so the tests
+    that guard it are the tag's own tests, and the release job releases the
+    tag it was given. No credential of anyone's is read, and the published tag
+    object is not moved.
