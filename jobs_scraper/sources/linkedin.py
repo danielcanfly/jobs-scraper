@@ -122,6 +122,33 @@ JD_BLOCK_SEL = (
 #: Backoff ladder shared with the other sources: 30/60/90s, four attempts.
 BACKOFF = [30, 60, 90]
 
+#: The list fetch waits longer than the other sources do. Its guest API sits
+#: behind a shared egress IP, so a page can stay rate-limited for minutes:
+#: 2026-12-08 a 30d China round lost one page per chunk to an exhausted
+#: ladder, and a chunk whose coverage is incomplete is not marked done — so
+#: the city is re-run in the next round. Five sleeps, six attempts, seven and
+#: a half minutes of patience for one page.
+LIST_BACKOFF = [30, 60, 90, 120, 150]
+
+#: Env override for the list ladder, e.g. "30,60,90,120,150,180". A malformed
+#: or empty value falls back to the default: a broken env var must never
+#: shorten the ladder.
+LIST_BACKOFF_ENV = "JOBS_SCRAPER_LINKEDIN_LIST_BACKOFF"
+
+
+def list_backoff() -> list[int]:
+    """The list fetch's backoff ladder, read at call time."""
+    raw = (os.environ.get(LIST_BACKOFF_ENV) or "").strip()
+    if not raw:
+        return list(LIST_BACKOFF)
+    try:
+        values = [int(part.strip()) for part in raw.split(",") if part.strip()]
+    except ValueError:
+        return list(LIST_BACKOFF)
+    if not values or any(value <= 0 for value in values):
+        return list(LIST_BACKOFF)
+    return values
+
 
 def _sleep_range_from_env(prefix: str, default_min: float, default_max: float) -> tuple[float, float]:
     """讀 env 的 sleep 區間; 沒設或格式錯就用預設值。"""
@@ -259,26 +286,33 @@ def fetch_list_page(
     sleep: Callable[[float], None] = time.sleep,
     build_url: Callable[..., str] | None = None,
 ) -> str:
-    """LinkedIn list page 帶 30/60/90s retry (對齊 cake/104 pattern, RULES §15.13 #11)。
+    """LinkedIn list page 帶 backoff retry (RULES §15.13 #11)。
 
     2026-10-07 fix: 原本沒 retry, list page 撞 429 → r.raise_for_status() → HTTPError
     → crawl_list line 2053 return all_jobs → 整個 list crawl hard abort。
     Sep 30 14d run 撞 page 13 abort, Oct 07 14d 撞 page 7 abort, 兩次都只跑 6-12 頁 (~57 jobs),
     coverage 嚴重不完整。Retry 後單頁最多撐 3.5 分鐘 (30+60+90 backoff)。
 
-    429 / 5xx / connection error → sleep 30/60/90s → retry (共 4 次 attempt)。
+    429 / 5xx / connection error → sleep 30/60/90/120/150s → retry (共 6 次 attempt)。
     4xx (非 429) 直接 raise (`FatalListPageError`), 視為 caller bug 或 API 分頁天花板。
 
     2026-11-23 fix: 原本非 429 的 4xx 走 `r.raise_for_status()`, 而那個 HTTPError
     被 `except Exception` 接走 → 被重試 4 次 (白等 3 分鐘) 才 abort。start=1000 的
     分頁天花板 (HTTP 400) 就這樣拖慢整塊 crawl。
 
+    2026-12-08 (v1.8.11): list 的階梯拉長到 30/60/90/120/150 (6 次 attempt)。
+    Guest API 背後是共用出口 IP, 單頁被限流可以持續好幾分鐘: 30d 的中國一輪
+    每塊都有一頁把 3 段退避用完仍失敗 → coverage 不完整 → 整塊不算完成 → 下一輪重跑。
+    階梯長度可用 JOBS_SCRAPER_LINKEDIN_LIST_BACKOFF 覆寫 (壞值退回預設)。
+    JD 的階梯不變 (30/60/90) —— JD 失敗是 fail-closed 掉那一列, 不是覆蓋率缺口。
+
     Raises: FatalListPageError for a non-429 4xx; RuntimeError if all retries exhausted.
     """
-    backoff = BACKOFF
+    backoff = list_backoff()
+    attempts = len(backoff) + 1
     last_err = None
     url = (build_url or build_list_url)(tpr, start, location, geo_id)
-    for attempt in range(4):
+    for attempt in range(attempts):
         try:
             r = session.get(
                 url,
@@ -302,13 +336,13 @@ def fetch_list_page(
             raise
         except Exception as e:
             last_err = f"{type(e).__name__}: {str(e)[:50]}"
-        if attempt < 3:
+        if attempt < len(backoff):
             print(
-                f"    [LINKEDIN LIST RETRY {attempt + 1}/3] start={start} 失敗 ({last_err}), sleep {backoff[attempt]}s",
+                f"    [LINKEDIN LIST RETRY {attempt + 1}/{len(backoff)}] start={start} 失敗 ({last_err}), sleep {backoff[attempt]}s",
                 flush=True,
             )
             sleep(backoff[attempt])
-    raise RuntimeError(f"linkedin list fetch failed after 4 attempts: {last_err}")
+    raise RuntimeError(f"linkedin list fetch failed after {attempts} attempts: {last_err}")
 
 
 def build_jd_url(job_id: str) -> str:

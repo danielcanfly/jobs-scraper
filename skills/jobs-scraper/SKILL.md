@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires Python 3.11+ and network access. Google Sheet tools require user-owned service-account credentials plus explicit SHEET_ID configuration. Worksheet IDs are resolved by region; users do not need to configure SHEET_GID. Local MCP uses STDIO via server_v1_1.py.
 metadata:
   author: danielcanfly
-  version: "1.8.10"
+  version: "1.8.11"
 ---
 
 # Jobs Scraper
@@ -14,13 +14,13 @@ Use the bundled MCP tools when they are available. Do not reimplement scraping l
 
 ## Build map — which code actually runs
 
-There is **one** build. The plugin runtime, any working copy, and the upstream repository all carry the same `v1.8.10` engine:
+There is **one** build. The plugin runtime, any working copy, and the upstream repository all carry the same `v1.8.11` engine:
 
 | Artifact | Path | Version |
 |---|---|---|
-| Scraping engine + CLI | `sg_product_jobs.py` | `1.8.10` |
-| MCP entrypoints | `server_v1_1.py`, `server.py` | `1.8.10` |
-| MCP service layer | `jobs_scraper/mcp_services/`, `jobs_scraper/tracker/` | `1.8.10` |
+| Scraping engine + CLI | `sg_product_jobs.py` | `1.8.11` |
+| MCP entrypoints | `server_v1_1.py`, `server.py` | `1.8.11` |
+| MCP service layer | `jobs_scraper/mcp_services/`, `jobs_scraper/tracker/` | `1.8.11` |
 | Title-filter semantics | `SKIP.md` (skip filter v8.5) | frozen contract |
 | Per-source fetching | `jobs_scraper/sources/<source>.py` | one adapter per source |
 
@@ -103,6 +103,7 @@ The default full-JD path does not skip titles. Apply title skip filtering only w
 - **`--start-page` gives a crawl a page span.** `--max-pages` is the *end* page of the span, and `--start-page` (default 1) is where it begins. Use spans for chunked runs so a chunk crawls only its own pages instead of re-crawling the whole prefix; consecutive spans must cover every page exactly once.
 - **Cake has no page span** (v1.8.9). The Cake adapter takes a keyword and a page budget and always starts at page one, so `--start-page` does nothing for a Cake crawl — bound it with `--max-pages` alone. A chunked Cake run chunks on the keyword axis instead: one keyword per process through the `CAKE_KEYWORDS` override, with the budget read from the engine's `CAKE_MAX_PAGES`.
 - **Cake's page budget is measured, and the ceiling is Cake's own** (v1.8.10). The budget for 7d, 14d, 21d and 30d is 50 pages per keyword, because Cake's search API serves at most 50 pages for one keyword (`total_pages` = 50 at ten rows a page) and a keyword whose time window is still open at page 50 has content the list API cannot serve at all. The crawl still stops at the boundary it measured — eight of the nine keywords close their window on page one — so the deeper budget costs them nothing. `1h`, `24h` and `3d` keep their own small budgets: their windows also close on page one, and a deeper budget would only cost time.
+- **The LinkedIn list ladder waits longer than the others** (v1.8.11). Its guest API sits behind a shared egress IP, so a list page can stay rate-limited for minutes: the list ladder is 30/60/90/120/150 (six attempts) while every other ladder, including the LinkedIn JD ladder, stays 30/60/90. Override it per run with `JOBS_SCRAPER_LINKEDIN_LIST_BACKOFF`; a malformed value falls back to the default.
 - **A span past the pool end returns no data.** That is an end, not a failure — do not retry it or report a coverage gap.
 - **Detail fetches run in a thread pool** (`JOBS_SCRAPER_JD_WORKERS`, default 3; 1 = sequential). The threads only do network I/O: the seen file, the counters and the output order stay in the main thread, so `seen_jds.jsonl` cannot interleave and the Sheet's row order does not change.
 

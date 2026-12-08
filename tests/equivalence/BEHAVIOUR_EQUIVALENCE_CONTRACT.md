@@ -1,4 +1,4 @@
-# v1.8.10 Behaviour Equivalence Contract
+# v1.8.11 Behaviour Equivalence Contract
 
 This gate protects the five-source public source contract and the per-source
 adapter split.
@@ -464,3 +464,23 @@ authorized equivalence baseline.
     that guard it are the tag's own tests, and the release job releases the
     tag it was given. No credential of anyone's is read, and the published tag
     object is not moved.
+
+## A rate limit that outlives the ladder (v1.8.11)
+
+77. A retry ladder has to outlast the rate limit it is there for. The LinkedIn
+    guest API sits behind a shared egress IP, so a list page can stay
+    rate-limited for minutes: with the 30/60/90 ladder a page had four attempts
+    and three minutes, and when that ran out the fetch raised, the engine
+    recorded the page as a failure, and the chunk's coverage came out
+    incomplete — and an incomplete chunk is not marked done, so the city is
+    re-run in the next round. Measured 2026-12-08 on the 30d China round: one
+    page per chunk exhausted the ladder, and five of the six Shanghai and
+    Shenzhen chunks were left marked unfinished. The list ladder is now
+    30/60/90/120/150 — six attempts, seven and a half minutes for one page.
+78. The patience belongs to the source that needs it, and it can be turned
+    without a release. The other sources keep the 30/60/90 ladder, and the
+    LinkedIn JD fetch keeps it too: a JD failure is fail-closed and loses one
+    row, which is not a coverage gap. The list ladder is read at call time and
+    `JOBS_SCRAPER_LINKEDIN_LIST_BACKOFF` overrides it; a malformed or empty
+    value falls back to the default, because a broken environment variable
+    must never shorten the ladder.

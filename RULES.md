@@ -79,9 +79,21 @@ Useful known direct-CLI examples:
 
 #### LinkedIn list-page rate-limit retry
 
-`fetch_list_page` retries on HTTP 429, 5xx, and connection errors with a 30/60/90-second backoff across 4 attempts, so a single page can sustain up to 3.5 minutes of backoff. A non-429 4xx raises immediately as a caller bug.
+`fetch_list_page` retries on HTTP 429, 5xx, and connection errors with a backoff ladder across several attempts, so a single page can sustain minutes of backoff. A non-429 4xx raises immediately as a caller bug.
 
 Without this retry, a 429 on any list page propagates as an HTTPError and the caller aborts the entire list crawl, leaving long-range runs at a small fraction of their intended page coverage. The retry is what makes 14d/21d/30d coverage complete.
+
+The ladder's length is the source's own (2026-12-08, v1.8.11) — see "A rate limit that outlives the ladder" below. The **list** ladder is 30/60/90/120/150 (6 attempts, up to 7.5 minutes for one page); the **JD** ladder stays 30/60/90 (4 attempts).
+
+#### A rate limit that outlives the ladder (2026-12-08, v1.8.11)
+
+The LinkedIn guest API sits behind a shared egress IP, so a list page can stay rate-limited for minutes — longer than the ladder was willing to wait.
+
+The 30/60/90 ladder gave a page four attempts and three minutes. When that ran out, `fetch_list_page` raised, the engine printed `FAIL:` for that page, and the chunk's coverage came out incomplete. **A chunk whose coverage is incomplete is not marked done**, so the whole city was re-run in the next round. Measured on the 2026-12-08 30d China round: one page per chunk exhausted the ladder, and five of the six Shanghai/Shenzhen chunks were left marked unfinished — the rows were written, but the round reported gaps.
+
+So the **list** ladder is now 30/60/90/120/150 — six attempts, seven and a half minutes of patience for one page — and it is read at call time, so a run can override it with `JOBS_SCRAPER_LINKEDIN_LIST_BACKOFF` (comma-separated seconds). A malformed or empty value falls back to the default: a broken environment variable must never shorten the ladder.
+
+The other sources keep 30/60/90, and the LinkedIn **JD** fetch keeps it too: a JD failure is fail-closed and loses one row, which is not a coverage gap.
 
 #### LinkedIn empty list page and JD retry (2026-11-21)
 
@@ -559,13 +571,13 @@ This release is a **single version line**. There is exactly one build of the scr
 
 | Artifact | Version | Notes |
 |---|---|---|
-| `sg_product_jobs.py` | `1.8.10` | `__version__` is authoritative for the engine |
-| `pyproject.toml` | `1.8.10` | package metadata |
-| `uv.lock` | `1.8.10` | locked dependency set; must match `pyproject.toml` |
-| `.minimax-plugin/plugin.json` | `1.8.10` | Mavis plugin manifest (lives in the plugin runtime) |
-| `.codex-plugin/plugin.json` | `1.8.10` | Codex plugin manifest |
-| `server.py`, `server_v1_1.py` | `1.8.10` | MCP server identity |
-| `skills/jobs-scraper/SKILL.md` | `1.8.10` | Agent Skill metadata |
+| `sg_product_jobs.py` | `1.8.11` | `__version__` is authoritative for the engine |
+| `pyproject.toml` | `1.8.11` | package metadata |
+| `uv.lock` | `1.8.11` | locked dependency set; must match `pyproject.toml` |
+| `.minimax-plugin/plugin.json` | `1.8.11` | Mavis plugin manifest (lives in the plugin runtime) |
+| `.codex-plugin/plugin.json` | `1.8.11` | Codex plugin manifest |
+| `server.py`, `server_v1_1.py` | `1.8.11` | MCP server identity |
+| `skills/jobs-scraper/SKILL.md` | `1.8.11` | Agent Skill metadata |
 
 Any change to one of these must be applied to all of them in the same commit. A version number that appears in more than one place is a single value, not several.
 
@@ -573,7 +585,7 @@ Since v1.5.0 the engine keeps the orchestration and the business rules, and each
 
 The `jobs_scraper/sources/` package that v1.4.0 removed has returned with the opposite meaning: in v1.4.0 it held an unused duplicate of the LinkedIn adapter with no importer; in v1.5.0 it holds one adapter per active source. An AST check in the equivalence suite asserts the engine keeps only wrappers, so the duplication v1.4.0 removed cannot come back.
 
-Since v1.6.0 every source adapter's list fetch has the same retry contract: a transient 429, 5xx, connection error or JSON decode error sleeps 30/60/90s and retries (four attempts), while any other 4xx is raised without retry. A caller must therefore treat a run as successful only when the list crawl actually produced pages — the process exit code alone is not evidence that any job was collected.
+Since v1.6.0 every source adapter's list fetch has the same retry contract: a transient 429, 5xx, connection error or JSON decode error sleeps and retries, while any other 4xx is raised without retry. The ladder's length is the one thing that is per source — LinkedIn's list fetch waits longer because its guest API sits behind a shared egress IP (v1.8.11). A caller must therefore treat a run as successful only when the list crawl actually produced pages — the process exit code alone is not evidence that any job was collected.
 
 ### Request pacing (2026-11-24, v1.8.0)
 

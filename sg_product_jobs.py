@@ -14,7 +14,7 @@ back-compat 保留: JORA_BASE 常數、`build_e_formula("jora", ...)` 分支、
 Single source of truth: RULES.md (4 種 URL, MAX_PAGES, skip list, sheet 11 欄, dedup, visa)
 """
 
-__version__ = "1.8.10"  # 2026-12-08: Cake 頁數預算改用實測值 (量到 API 自己的 50 頁天花板)
+__version__ = "1.8.11"  # 2026-12-08: LinkedIn list 的 429 退避階梯拉長 (30/60/90/120/150, 6 次嘗試)
 
 # 原始 module 註解保留:
 # LinkedIn Guest API — 新加坡 Product 系列職缺

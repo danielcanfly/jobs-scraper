@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.8.11 — 2026-12-08
+
+A rate limit that outlasted the ladder made a whole round report gaps.
+
+Fixed
+
+- **The LinkedIn list fetch waits longer.** The guest API sits behind a shared egress IP, so a list page can stay rate-limited for minutes — and the 30/60/90 ladder gave a page four attempts and three minutes. When that ran out, the fetch raised, the engine printed `FAIL:` for that page, and the chunk's coverage came out incomplete; a chunk whose coverage is incomplete is not marked done, so the city was re-run in the next round. Measured on the 2026-12-08 30d China round: one page per chunk exhausted the ladder, and five of the six Shanghai and Shenzhen chunks were left marked unfinished — the rows were written, but the round reported gaps. The list ladder is now 30/60/90/120/150 — six attempts, seven and a half minutes of patience for one page — and it is read at call time, so a run can override it with `JOBS_SCRAPER_LINKEDIN_LIST_BACKOFF`; a malformed or empty value falls back to the default, because a broken environment variable must never shorten the ladder. Every other ladder stays 30/60/90, including the LinkedIn JD fetch: a JD failure is fail-closed and loses one row, which is not a coverage gap.
+
+Frozen-blob movement: `tests/equivalence/BEHAVIOUR_EQUIVALENCE_CONTRACT.md` changed and is re-pinned; `tests/test_linkedin_list_ladder_v1811.py` is pinned for the first time. The freeze moves 22 → 23.
+
 ## v1.8.10 — 2026-12-08
 
 Cake's budget was a guess, and a tag was left with no Release at all.
