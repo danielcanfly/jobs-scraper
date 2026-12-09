@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.8.12 — 2026-12-09
+
+A range the engine can crawl was a range the supervisor could not.
+
+Fixed
+
+- **The JobStreet supervisor has a page span for every range.** It chunks on the keyword axis and gives each keyword a span — `keyword|1-16,17-32,33-60` — and that plan was written per range: 7d, 14d and 30d had one, 21d did not. The engine knows 21d (its own budget for that range is 168 pages), but the supervisor exited 2 with `PLAN 尚未定義 range=21d`, so a 21d JobStreet round was impossible. Every range the chain uses now has a plan and the error message names them all.
+- **The plan is measured, and the margin is checked.** A keyword's span has to reach the bottom of its own pool — the number of results the API reports for that keyword and range — and the pool is read from the GraphQL adapter's `pagination.resultCount`, because the old REST `totalCount` field is gone: a probe that still reads it reports zero for every keyword and every range, which is how the 21d gap stayed invisible. Measured 2026-12-09 at 21d: product manager 1319, product director 942, director of product 964, head of product 517, product lead 2700. The last page of a span is deliberately deeper than the pool, because a pool grows daily and a span has no other margin; 14d's and 30d's `head of product` spans ended seven pages past their pools — less than the margin the supervisor's own comment claims — and both now end at least ten pages past, with the 21d plan at least fifteen. `tests/test_sg_jobstreet_plan_v1812.py` pins it: every range has a plan, every keyword is covered once, the spans leave no page gap, the last page reaches the pool and carries the headroom, and no span asks for more pages than the engine's budget.
+
+Frozen-blob movement: `ops/run_sg_jobstreet.sh` and `tests/equivalence/BEHAVIOUR_EQUIVALENCE_CONTRACT.md` changed and are re-pinned; `tests/test_sg_jobstreet_plan_v1812.py` is pinned for the first time. The freeze moves 23 → 24.
+
 ## v1.8.11 — 2026-12-08
 
 A rate limit that outlasted the ladder made a whole round report gaps.

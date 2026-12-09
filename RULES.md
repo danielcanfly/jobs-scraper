@@ -205,6 +205,23 @@ Note the `daterange` parameter takes a **number of days**, not the CLI range nam
 
 The pools above were measured through the REST list API. The 2026-12-01 GraphQL switch reports smaller pools (7d: `product manager` ≈ 435, `product lead` ≈ 836); the budgets are unchanged and still cover them.
 
+#### JobStreet supervisor page spans (2026-12-09, v1.8.12)
+
+`ops/run_sg_jobstreet.sh` chunks on the keyword axis and gives each keyword a **page span** — `keyword|1-16,17-32,33-60` — rather than one global budget. The span is measured: a keyword's last page has to be past the bottom of its own pool, because the pool is what that keyword has, not what the range has.
+
+That plan was written per range, and **21d did not have one** — the engine knows 21d (its own budget for that range is 168 pages), but the supervisor exited 2 with `PLAN 尚未定義 range=21d`, so a 21d JobStreet round was impossible. Every range the chain uses now has a plan, and the error message names them all.
+
+The pool is read from the GraphQL adapter's `pagination.resultCount` — the old REST `totalCount` field is gone, so a probe that still reads it reports zero for every keyword and every range. Measured 2026-12-09:
+
+| Range | product manager | product director | director of product | head of product | product lead |
+|---|---|---|---|---|---|
+| `7d` | 520 | 382 | 388 | 184 | 1098 |
+| `14d` | 912 | 653 | 646 | 362 | 1838 |
+| `21d` | 1319 | 942 | 964 | 517 | 2700 |
+| `30d` | 1725 | 1231 | 1241 | 675 | 3488 |
+
+**The last page is deliberately deeper than the pool.** A pool grows every day, and the span's headroom is the only margin a range-wise chunk has — the old 30d-style cumulative chunks got their margin from the engine's page ceiling, which a span does not. Two spans were thinner than the margin this section claims: 14d's and 30d's `head of product` ended seven pages past their pools. Both now end at least ten pages past, and the 21d plan at least fifteen. `tests/test_sg_jobstreet_plan_v1812.py` pins all of it: every range has a plan, every keyword is covered once, a keyword's spans leave no page gap, the last page reaches the pool, the headroom is there, and no span asks for more pages than the engine's budget.
+
 #### JobStreet keyword coverage (2026-11-23)
 
 The five keywords share one `seen` set across the whole crawl, and that set decides only what is **returned** — a posting two keywords both match is still returned once. It must not decide how far a keyword crawls. The soft stop that ends a keyword measures the postings that are new to **that keyword**; measured against the shared set instead, the first keyword filled it and every later keyword saw almost nothing "new" on its first page, so four of the five keywords were abandoned on page 1 and a five-keyword crawl crawled one keyword.
@@ -571,13 +588,13 @@ This release is a **single version line**. There is exactly one build of the scr
 
 | Artifact | Version | Notes |
 |---|---|---|
-| `sg_product_jobs.py` | `1.8.11` | `__version__` is authoritative for the engine |
-| `pyproject.toml` | `1.8.11` | package metadata |
-| `uv.lock` | `1.8.11` | locked dependency set; must match `pyproject.toml` |
-| `.minimax-plugin/plugin.json` | `1.8.11` | Mavis plugin manifest (lives in the plugin runtime) |
-| `.codex-plugin/plugin.json` | `1.8.11` | Codex plugin manifest |
-| `server.py`, `server_v1_1.py` | `1.8.11` | MCP server identity |
-| `skills/jobs-scraper/SKILL.md` | `1.8.11` | Agent Skill metadata |
+| `sg_product_jobs.py` | `1.8.12` | `__version__` is authoritative for the engine |
+| `pyproject.toml` | `1.8.12` | package metadata |
+| `uv.lock` | `1.8.12` | locked dependency set; must match `pyproject.toml` |
+| `.minimax-plugin/plugin.json` | `1.8.12` | Mavis plugin manifest (lives in the plugin runtime) |
+| `.codex-plugin/plugin.json` | `1.8.12` | Codex plugin manifest |
+| `server.py`, `server_v1_1.py` | `1.8.12` | MCP server identity |
+| `skills/jobs-scraper/SKILL.md` | `1.8.12` | Agent Skill metadata |
 
 Any change to one of these must be applied to all of them in the same commit. A version number that appears in more than one place is a single value, not several.
 

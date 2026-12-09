@@ -1,4 +1,4 @@
-# v1.8.11 Behaviour Equivalence Contract
+# v1.8.12 Behaviour Equivalence Contract
 
 This gate protects the five-source public source contract and the per-source
 adapter split.
@@ -484,3 +484,25 @@ authorized equivalence baseline.
     `JOBS_SCRAPER_LINKEDIN_LIST_BACKOFF` overrides it; a malformed or empty
     value falls back to the default, because a broken environment variable
     must never shorten the ladder.
+
+## A plan for every range the engine knows (v1.8.12)
+
+79. A range the engine can crawl is a range the supervisor can crawl. The
+    JobStreet supervisor chunks on the keyword axis and gives each keyword a
+    page span, and that plan was written per range: 7d, 14d and 30d had one and
+    21d did not, so a 21d JobStreet round died on "PLAN 尚未定義" while the
+    engine's own budget for that range was 168 pages. Every range the chain
+    uses now has a plan, and the error message names them all.
+80. The plan is measured, not guessed. A keyword's span has to reach the
+    bottom of its own pool — the number of results the API reports for that
+    keyword and range — and the pool is read from the GraphQL adapter's
+    `pagination.resultCount`, because the old REST `totalCount` field is gone
+    and a probe that still reads it reports zero for every keyword. Measured
+    2026-12-09 at 21d: product manager 1319, product director 942, director of
+    product 964, head of product 517, product lead 2700.
+81. The last page is deliberately deeper than the pool, and that margin is
+    checked. A pool grows every day, and the span's headroom is the only
+    margin a range-wise chunk has. Two spans were thinner than the margin the
+    supervisor's own comment claims — 14d's and 30d's "head of product" ended
+    seven pages past their pools — so every span now ends at least ten pages
+    past its pool, and the 21d plan at least fifteen.

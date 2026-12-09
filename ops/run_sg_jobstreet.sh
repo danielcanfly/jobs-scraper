@@ -54,11 +54,14 @@ JOB="com.mavis.${PREFIX}"
 # 切塊計畫: "keyword|start-end,start-end,..." (區間式, 頁碼 1-based, 含頭含尾)
 #
 # 區間的頁數上限 = 該 keyword 的池深 / 20 (頁大小 20) + 1 (多那一頁是 pool 到底
-# 時回 0 筆的 EOF 頁)。2026-11-23 實測池深 (API totalCount):
+# 時回 0 筆的 EOF 頁)。實測池深 (API 回報的結果筆數):
 #   range | product manager | product director | director of product | head of product | product lead
 #   7d    | 520              | 382                | 388                   | 184                | 1098
-#   14d   | 929              | 691                | 707                   | 360                | 1900
-#   30d   | 1645             | 1199               | 1187                  | 641                | 3369
+#   14d   | 912              | 653                | 646                   | 362                | 1838
+#   21d   | 1319             | 942                | 964                   | 517                | 2700
+#   30d   | 1725             | 1231               | 1241                  | 675                | 3488
+# (7d 是 2026-11-23 的量測; 14d/21d/30d 是 2026-12-09 用 GraphQL 的
+#  pagination.resultCount 重量的 — 舊的 REST totalCount 欄位已經沒有了)
 # (池子每天會長, 所以每個 keyword 的最後一塊比「池深 / 20」多留 1 頁)
 case "$RANGE" in
 # 區間的最後一頁刻意留了 headroom (比實測池深多 ~15-25 頁):
@@ -75,18 +78,29 @@ product lead|1-14,15-28,29-42,43-70"
     PLAN="product manager|1-16,17-32,33-60
 product director|1-18,19-45
 director of product|1-18,19-45
-head of product|1-25
+head of product|1-33
 product lead|1-16,17-32,33-48,49-64,65-80,81-110"
+    ;;
+21d)
+    # 2026-12-09 實測池深 (GraphQL 的 pagination.resultCount):
+    #   product manager 1319 | product director 942 | director of product 964
+    #   head of product 517   | product lead 2700
+    # 池深 / 20 → 66 / 47 / 48 / 26 / 135 頁, 最後一頁各留 ~20 頁 headroom。
+    PLAN="product manager|1-28,29-56,57-86
+product director|1-30,31-67
+director of product|1-30,31-68
+head of product|1-46
+product lead|1-30,31-60,61-90,91-120,121-155"
     ;;
 30d)
     PLAN="product manager|1-28,29-56,57-100
 product director|1-30,31-75
 director of product|1-30,31-75
-head of product|1-40
+head of product|1-48
 product lead|1-30,31-60,61-90,91-120,121-150,151-200"
     ;;
 *)
-    echo "PLAN 尚未定義 range=$RANGE (已知: 7d, 14d, 30d)" >&2
+    echo "PLAN 尚未定義 range=$RANGE (已知: 7d, 14d, 21d, 30d)" >&2
     exit 2
     ;;
 esac
