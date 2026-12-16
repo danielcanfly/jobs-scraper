@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.8.13 — 2026-12-16
+
+A source that had never blocked anything was reported as blocked, and two ranges were skipped for it.
+
+Fixed
+
+- **The health check asks the source the way the crawl will ask it.** The canary that gated the crawl phases hand-wrote its request headers. 104 answers a request that lacks the `sec-fetch-dest` / `sec-fetch-mode` / `sec-fetch-site` group, `x-requested-with` and `Origin` with 403 while its homepage answers 200, so the check was reading a refusal that did not exist — and the earlier sweep that reported "54 of 62 egress nodes blocked, none usable" was the same false reading, not a blocklist. The check now lives in `jobs_scraper/health.py` and calls the adapters themselves (`onezerofour.build_list_url` with `onezerofour.headers()`, `cake.LIST_API` with `cake.headers()`, the LinkedIn guest API in the adapter's own shape, `jobstreet.fetch_list_page`), so it cannot drift from what the crawl will send. Measured 2026-12-16 over 61 Clash leaf nodes with the adapter's own headers: 57 answered 200 with 22 postings, 4 could not be connected to, 0 were blocked.
+- **The health check retries on one session.** 104's Cloudflare answers the *first* request of a session with 403 and expects the client to take the challenge cookie — the body it serves is 104's own page carrying the text 「這個頁面看起來正透過自動化工具開啟」. Measured 2026-12-16 on one egress with the adapter's own headers: the same session answered `[403, 200 × 14]` over 15 requests at 0.8s apart, and a fresh session on every request answered 200/403 alternating. The engine crawls 104 with a persistent session, so its cookie survives the first challenge and the source was never blocked; a check that fires one request read that first 403 as a refusal and skipped the phase. The check now creates its session once and keeps it across attempts, because the cookie belongs to the session, and it distinguishes a challenge from a refusal: a 403 whose body carries a challenge is retried, and only a refusal without one is a block. When every attempt was a challenge and none resolved, the phase still stops — but the detail says `challenge unresolved` rather than `refused`, because the two need different answers from a human.
+- **A throttled source is not a blocked source.** HTTP 429 means the source is alive and answering; it is throttling. The verdict `DEGRADED` is runnable and the phase runs.
+- **A proxy test pins the resolution order, not the machine it runs on.** The resolver reads `JOBS_SCRAPER_PROXY` before the standard environment, so the 104 detail-fetch test — which set only `HTTPS_PROXY` and left `JOBS_SCRAPER_PROXY` alone — measured whatever the machine it ran on exported, and failed on a machine that exports it. This is not a theoretical defect: it is what stopped the v1.8.13 release guard on 2026-12-16. The test now clears `JOBS_SCRAPER_PROXY` before setting `HTTPS_PROXY`, so it measures the fallback position, and a second test sets the two to different values to pin the order. It passes with or without a proxy in the environment.
+
+`jobs_scraper/health.py` and `ops/canary.sh` are new: the gate that decides whether a phase may run, with `exit 0` runnable, `exit 9` blocked (skip the phase and report the gap — never mark the range done), `exit 4` unreachable (the network is broken; stop the round). The gate lives in the repository because the crawl supervisors live there, and a gate that lives only in one operator's scratch directory is how a whole range gets skipped without anyone noticing. `tests/test_source_health_v1813.py` pins the behaviour: a challenge on the first attempt still ends `OK`, a plain refusal ends `BLOCKED`, a 429 ends `DEGRADED`, an unreachable source ends `DOWN`, and the 104 probe carries the header group 104 refuses a request without.
+
+RULES.md §19 records the contract.
+
+Frozen-blob movement: `tests/test_onezerofour_headers_proxy.py` and `tests/equivalence/BEHAVIOUR_EQUIVALENCE_CONTRACT.md` changed and are re-pinned; the contract gains two entries — one on the proxy resolution order, one on a challenge not being a refusal. The freeze moves 24 → 25.
+
 ## v1.8.12 — 2026-12-09
 
 A range the engine can crawl was a range the supervisor could not.

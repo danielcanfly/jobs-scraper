@@ -506,3 +506,24 @@ authorized equivalence baseline.
     supervisor's own comment claims — 14d's and 30d's "head of product" ended
     seven pages past their pools — so every span now ends at least ten pages
     past its pool, and the 21d plan at least fifteen.
+82. A proxy test pins the resolution order, not the machine it runs on. The
+    resolver reads `JOBS_SCRAPER_PROXY` before the standard environment, so a
+    test that sets only `HTTPS_PROXY` measures the machine it runs on rather
+    than the fallback: on a machine that exports `JOBS_SCRAPER_PROXY` it
+    fails, and the release guard fails with it — measured 2026-12-16, where
+    the v1.8.13 release stopped on exactly this. The 104 proxy test now clears
+    `JOBS_SCRAPER_PROXY` before setting `HTTPS_PROXY`, and a second test sets
+    both to different values to pin the order. One resolver, and the health
+    check resolves through it rather than reaching for a variable of its own.
+83. A challenge is not a refusal. A source behind a managed challenge answers
+    the first request of a session with 403 and expects the client to take the
+    challenge cookie; that same session answers 200 afterwards. Measured
+    2026-12-16 on one egress with the adapter's own headers: the same session
+    answered `[403, 200 × 14]` over 15 requests at 0.8s apart, and a fresh
+    session on every request answered 200/403 alternating. A health check that
+    fires one request reads that first 403 as a block and skips a whole phase
+    of a round — which is how a source that had never refused anything was
+    reported as blocking, and two ranges were skipped for it. The check
+    retries on one session, tells a challenge apart from a refusal by the body
+    it carries, treats HTTP 429 as throttling rather than a block, and never
+    lets a refused phase be recorded as a completed one.

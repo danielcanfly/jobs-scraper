@@ -65,7 +65,10 @@ def test_headers_keep_the_detail_referer():
 
 
 def test_list_fetch_passes_the_resolved_proxy(monkeypatch):
-    """104 直連會 403 → 走共用 proxy 解析 (JOBS_SCRAPER_PROXY → 標準 env)。"""
+    """104 直連會 403 → 走共用 proxy 解析 (JOBS_SCRAPER_PROXY → 標準 env)。
+
+    這是 proxy 解析的第一順位: 爬蟲專用的變數。
+    """
     monkeypatch.setenv("JOBS_SCRAPER_PROXY", "127.0.0.1:12000")
     session = _FakeSession()
     O4.hit_list("Product Manager", 1, 7, session=session, sleep=lambda s: None)
@@ -74,11 +77,30 @@ def test_list_fetch_passes_the_resolved_proxy(monkeypatch):
 
 
 def test_detail_fetch_passes_the_resolved_proxy(monkeypatch):
+    """標準 env 是第二順位: 沒有 JOBS_SCRAPER_PROXY 時才輪到 HTTPS_PROXY。
+
+    2026-12-16: 這個測試原本只 setenv("HTTPS_PROXY"), 卻沒有清掉
+    JOBS_SCRAPER_PROXY — 而 resolve_proxies() 是 JOBS_SCRAPER_PROXY 優先,
+    所以結果取決於「跑測試的那台機器設了什麼 proxy」。在一台有設
+    JOBS_SCRAPER_PROXY 的機器上它會失敗, v1.8.13 的發布守衛就是這樣被擋下來的。
+    清掉它之後, 這個測試才真的量的是備援順位, 而不是機器的環境。
+    """
+    monkeypatch.delenv("JOBS_SCRAPER_PROXY", raising=False)
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:12000")
     session = _FakeSession(_FakeResponse(payload={"data": {"jobDetail": {"jobDescription": "x"}}}))
     O4.hit_detail("97tar", session=session, sleep=lambda s: None)
     call = session.calls[0]
     assert call["proxies"] == {"http": "http://127.0.0.1:12000", "https": "http://127.0.0.1:12000"}
+
+
+def test_the_crawler_proxy_wins_over_the_standard_environment(monkeypatch):
+    """兩個都設時, 爬蟲專用的變數贏 — 這是解析的順位, 不是兩個值碰巧相同。"""
+    monkeypatch.setenv("JOBS_SCRAPER_PROXY", "http://127.0.0.1:17897")
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:12000")
+    session = _FakeSession()
+    O4.hit_list("Product Manager", 1, 7, session=session, sleep=lambda s: None)
+    call = session.calls[0]
+    assert call["proxies"] == {"http": "http://127.0.0.1:17897", "https": "http://127.0.0.1:17897"}
 
 
 def test_no_proxy_configured_means_direct(monkeypatch):

@@ -588,13 +588,13 @@ This release is a **single version line**. There is exactly one build of the scr
 
 | Artifact | Version | Notes |
 |---|---|---|
-| `sg_product_jobs.py` | `1.8.12` | `__version__` is authoritative for the engine |
-| `pyproject.toml` | `1.8.12` | package metadata |
-| `uv.lock` | `1.8.12` | locked dependency set; must match `pyproject.toml` |
-| `.minimax-plugin/plugin.json` | `1.8.12` | Mavis plugin manifest (lives in the plugin runtime) |
-| `.codex-plugin/plugin.json` | `1.8.12` | Codex plugin manifest |
-| `server.py`, `server_v1_1.py` | `1.8.12` | MCP server identity |
-| `skills/jobs-scraper/SKILL.md` | `1.8.12` | Agent Skill metadata |
+| `sg_product_jobs.py` | `1.8.13` | `__version__` is authoritative for the engine |
+| `pyproject.toml` | `1.8.13` | package metadata |
+| `uv.lock` | `1.8.13` | locked dependency set; must match `pyproject.toml` |
+| `.minimax-plugin/plugin.json` | `1.8.13` | Mavis plugin manifest (lives in the plugin runtime) |
+| `.codex-plugin/plugin.json` | `1.8.13` | Codex plugin manifest |
+| `server.py`, `server_v1_1.py` | `1.8.13` | MCP server identity |
+| `skills/jobs-scraper/SKILL.md` | `1.8.13` | Agent Skill metadata |
 
 Any change to one of these must be applied to all of them in the same commit. A version number that appears in more than one place is a single value, not several.
 
@@ -683,3 +683,53 @@ The order is fixed. The working tree has to be clean, the version line has to ag
 **The version line is one value.** It appears in `pyproject.toml`, `uv.lock`, `sg_product_jobs.py`, `server.py`, `server_v1_1.py`, both plugin manifests and the Agent Skill, and `ops/check_version_line.py` fails closed when any two of them disagree. A release checks it before it tags, so a tag cannot land on a commit whose metadata states a different version.
 
 A release never rewrites published history. The versions that were published under a rewritten SHA are the ones whose tag points at the final SHA, and the tag is the record of which commit that was.
+
+## 19. Source health check
+
+A supervisor may gate a crawl phase on a **canary**: one probe of the source
+before the phase starts. The check lives in `jobs_scraper/health.py` and is
+invoked through `ops/canary.sh`.
+
+```bash
+bash ops/canary.sh 104        # -> "OK 104 jobs=22"  exit 0
+bash ops/canary.sh 104        # -> "BLOCKED 403 104" exit 9
+bash ops/canary.sh linkedin   # -> "DOWN ..."        exit 4
+```
+
+| Exit | Meaning | What the caller does |
+|---:|---|---|
+| 0 | `OK` or `DEGRADED` — the source answered with data, or is alive and throttling | crawl the phase |
+| 9 | `BLOCKED` — the source refused every attempt | skip the phase, and record it as a gap |
+| 4 | `DOWN` — the source could not be reached | the network is broken; stop the round |
+
+Three rules make the answer trustworthy, and each of them was learned from a
+round that reported a gap that did not exist (2026-12-16, Taiwan / 104):
+
+- **The probe uses the adapter's own request shape.** 104 answers a request
+  that lacks the `sec-fetch-dest` / `sec-fetch-mode` / `sec-fetch-site` group,
+  `x-requested-with` and `Origin` with 403, while its homepage answers 200.
+  A canary that hand-writes its headers therefore reports a block that is not
+  there. The check calls the adapters — `onezerofour.build_list_url` with
+  `onezerofour.headers()`, `cake.LIST_API` with `cake.headers()`, and so on —
+  so it cannot drift from what the crawl will send.
+- **The probe retries on one session.** 104's Cloudflare answers the *first*
+  request of a session with 403 and expects the client to take the challenge
+  cookie. Measured on one egress (2026-12-16) with the adapter's own
+  headers: the same session answered `[403, 200 × 14]` over 15 requests at
+  0.8s apart, and a fresh session on every request answered 200/403
+  alternating. A probe that fires once reads that first 403 as a block; the
+  engine crawls 104 with a persistent session, so it was never blocked. The
+  session is created once and kept across attempts, because the cookie
+  belongs to the session.
+- **A challenge is not a refusal.** A 403 whose body carries a Cloudflare
+  challenge is retried; only a refusal without a challenge is a block. When
+  every attempt was a challenge and none resolved, the phase still stops, but
+  the detail says `challenge unresolved` rather than `refused` — the two need
+  different responses from a human.
+
+A `DEGRADED` verdict is not a skip. HTTP 429 means the source is alive and
+answering; it is throttling. The phase runs.
+
+**A canary that reports a block must not be treated as a completed phase.**
+The gap belongs in the round's report, and the progress marker for that
+range stays unset, so the range is crawled again when the source recovers.
