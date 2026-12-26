@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.8.16 — 2026-12-27
+
+The test that guarded the release could not run where the release is verified.
+
+Fixed
+
+- **A test that asked git a question failed where there is no git.** `tests/test_proxy_resolution_v1815.py` enumerated the `ops/` files with `git ls-files ops`, so the suite only passed where a `.git` directory existed. The fresh-install harness copies the repository *without* `.git` and runs full pytest discovery in that copy — the way a fresh machine sees the repository — and the v1.8.15 tag's CI run stopped at `Fresh-install legacy verification` on exactly that: 6 passed, 2 failed (`CalledProcessError` from `git ls-files`). The test now walks the `ops/` directory on disk instead of asking git, so it passes in the checkout and in the git-less copy alike. Nothing about the proxy resolution changed; the source and the resolver are the same as v1.8.15.
+
+The v1.8.15 tag is kept as it was pushed — the release flow does not move a published tag object — and this release carries the same resolution with a suite that runs in both places.
+
+Frozen-blob movement: none.
+
 ## v1.8.15 — 2026-12-27
 
 Sixteen files guessed the machine's proxy port, and the machine had moved on.

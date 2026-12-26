@@ -588,13 +588,13 @@ This release is a **single version line**. There is exactly one build of the scr
 
 | Artifact | Version | Notes |
 |---|---|---|
-| `sg_product_jobs.py` | `1.8.15` | `__version__` is authoritative for the engine |
-| `pyproject.toml` | `1.8.15` | package metadata |
-| `uv.lock` | `1.8.15` | locked dependency set; must match `pyproject.toml` |
-| `.minimax-plugin/plugin.json` | `1.8.15` | Mavis plugin manifest (lives in the plugin runtime) |
-| `.codex-plugin/plugin.json` | `1.8.15` | Codex plugin manifest |
-| `server.py`, `server_v1_1.py` | `1.8.15` | MCP server identity |
-| `skills/jobs-scraper/SKILL.md` | `1.8.15` | Agent Skill metadata |
+| `sg_product_jobs.py` | `1.8.16` | `__version__` is authoritative for the engine |
+| `pyproject.toml` | `1.8.16` | package metadata |
+| `uv.lock` | `1.8.16` | locked dependency set; must match `pyproject.toml` |
+| `.minimax-plugin/plugin.json` | `1.8.16` | Mavis plugin manifest (lives in the plugin runtime) |
+| `.codex-plugin/plugin.json` | `1.8.16` | Codex plugin manifest |
+| `server.py`, `server_v1_1.py` | `1.8.16` | MCP server identity |
+| `skills/jobs-scraper/SKILL.md` | `1.8.16` | Agent Skill metadata |
 
 Any change to one of these must be applied to all of them in the same commit. A version number that appears in more than one place is a single value, not several.
 

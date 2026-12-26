@@ -37,9 +37,12 @@ LOOPBACK_PROXY = re.compile(r"127\.0\.0\.1:\d+|localhost:\d+")
 RESOLVER_FILES = {"_proxy.sh", "_proxy.py"}
 
 
-def _tracked_ops_files() -> list[Path]:
-    raw = subprocess.check_output(["git", "ls-files", "ops"], cwd=REPO_ROOT, text=True)
-    return [REPO_ROOT / rel for rel in raw.splitlines() if rel]
+def _ops_files() -> list[Path]:
+    # Walked, not asked of git: the fresh-install harness copies the
+    # repository without its .git and runs the suite there. A test that needs
+    # git fails in that copy, and v1.8.15's CI stopped at exactly that.
+    root = REPO_ROOT / "ops"
+    return sorted(path for path in root.rglob("*") if path.is_file() and "__pycache__" not in path.parts)
 
 
 def _load_proxy_module():
@@ -107,7 +110,7 @@ def test_the_python_resolver_never_clears_an_operator_value(tmp_path: Path, monk
 
 def test_no_ops_script_states_a_loopback_proxy_port() -> None:
     offenders: list[str] = []
-    for path in _tracked_ops_files():
+    for path in _ops_files():
         if path.name in RESOLVER_FILES or not path.is_file():
             continue
         try:
@@ -126,7 +129,7 @@ NO_NETWORK_OPS_SCRIPTS = {"_proxy.sh", "reset_state.sh"}
 
 def test_every_ops_shell_script_uses_the_shared_resolver() -> None:
     missing: list[str] = []
-    for path in _tracked_ops_files():
+    for path in _ops_files():
         if path.suffix != ".sh" or path.name in NO_NETWORK_OPS_SCRIPTS:
             continue
         if "_proxy.sh" not in path.read_text(encoding="utf-8"):
