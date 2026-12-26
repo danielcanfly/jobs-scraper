@@ -16,6 +16,7 @@
 # state file: 每行一個已完成塊的 max-pages。最後一個 chunk 完成後自我卸載
 # (launchctl submit 預設 keepalive, 不卸載會無限重啟)。
 
+. "$(dirname -- "${BASH_SOURCE[0]}")/_proxy.sh"
 cd "${JOBS_SCRAPER_DIR:-${HOME}/.minimax/plugins/jobs-scraper}" || exit 1
 
 RUNS="${JOBS_SCRAPER_RUNTIME_DIR:-${HOME}/.minimax-agent/projects/.runs}"

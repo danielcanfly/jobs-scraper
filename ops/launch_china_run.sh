@@ -10,6 +10,7 @@
 #   手動收 → launchctl remove com.mavis.cn<range>
 
 set -u
+. "$(dirname -- "${BASH_SOURCE[0]}")/_proxy.sh"
 
 RANGE="${1:-7d}"
 RUNS="${JOBS_SCRAPER_RUNTIME_DIR:-${HOME}/.minimax-agent/projects/.runs}"

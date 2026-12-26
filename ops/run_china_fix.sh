@@ -11,6 +11,7 @@
 # 深圳只補失敗的塊 (state 只記錄成功過的)。
 
 set -u
+. "$(dirname -- "${BASH_SOURCE[0]}")/_proxy.sh"
 
 RUNS="${JOBS_SCRAPER_RUNTIME_DIR:-${HOME}/.minimax-agent/projects/.runs}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"

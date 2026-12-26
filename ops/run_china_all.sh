@@ -8,6 +8,7 @@
 #   7d 預設 15 頁, 切成 3 個累計塊 (5/10/15), 每塊寫完就落地。
 
 set -u
+. "$(dirname -- "${BASH_SOURCE[0]}")/_proxy.sh"
 
 RANGE="${1:-7d}"
 RUNS="${JOBS_SCRAPER_RUNTIME_DIR:-${HOME}/.minimax-agent/projects/.runs}"

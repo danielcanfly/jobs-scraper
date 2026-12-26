@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.8.15 — 2026-12-27
+
+Sixteen files guessed the machine's proxy port, and the machine had moved on.
+
+Fixed
+
+- **Every ops script carried its own proxy default, and the default went stale.** Sixteen files under `ops/` — the six frozen supervisors, `run_china_city.sh`, `run_hangzhou_complete.sh` and eight `probe_*.py` — wrote `http://127.0.0.1:12000` as the fallback for when `JOBS_SCRAPER_PROXY` was unset. That port was the local proxy when the default was written; the VPN client has since moved its listener (12001 → 12002) and a failover listener was added, so the fallback pointed at nothing. A supervisor launched without the variable set — a manual `bash ops/run_tw_chunked.sh 7d`, a launchd job that does not inherit the submitting shell's environment — sent every request to a dead port and reported a network outage that did not exist. The eight probes went further and overwrote `os.environ["JOBS_SCRAPER_PROXY"]` unconditionally, so even an operator who had set the variable correctly was sent to the dead port.
+- **One resolution point, read from the place the operator configures the proxy.** `ops/_proxy.sh` (sourced by the shell scripts) and `ops/_proxy.py` (used by the probes) resolve `JOBS_SCRAPER_PROXY` in the order the plugin resolves it: the environment first, then `JOBS_SCRAPER_PROXY` in the plugin's `.env`, then nothing — and with nothing set, `resolve_proxies()` falls back to the standard `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` or a direct connection. Every ops script that reaches the network sources the resolver; no ops script carries a proxy port any more. A caller that exports `JOBS_SCRAPER_PROXY` still wins, so a chain that passes one value down keeps it.
+- **A probe no longer overwrites a proxy the operator set.** `apply_proxy_env()` only fills the variable when the resolution finds a value; it never clears or replaces a value already in the environment.
+
+`tests/test_proxy_resolution_v1815.py` pins the order on both sides and fails if any tracked file under `ops/` states a loopback proxy port again.
+
+Frozen-blob movement: the six supervisors whose proxy block changed (`ops/release.sh`, `ops/run_chain.sh`, `ops/run_sg_chunked.sh`, `ops/run_sg_jobstreet.sh`, `ops/run_tw_cake.sh`, `ops/run_tw_chunked.sh`) are re-pinned; the freeze moves 25 → 26.
+
 ## v1.8.14 — 2026-12-26
 
 The MCP crawl asked the engine for something the engine had never been asked to produce, and the engine answered the only way it could: it refused.

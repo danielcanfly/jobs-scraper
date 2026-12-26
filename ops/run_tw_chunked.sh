@@ -27,10 +27,9 @@ set -uo pipefail
 cd "${JOBS_SCRAPER_DIR:-${HOME}/.minimax/plugins/jobs-scraper}" || exit 1
 
 # 這台機: Google Sheets API 直連會 timeout → 一律走本地 proxy。
-# launchctl submit 的 job 不一定繼承 submitting shell 的 env → 這裡顯式補上。
-export JOBS_SCRAPER_PROXY="${JOBS_SCRAPER_PROXY:-http://127.0.0.1:12000}"
-export HTTPS_PROXY="${HTTPS_PROXY:-http://127.0.0.1:12000}"
-export HTTP_PROXY="${HTTP_PROXY:-http://127.0.0.1:12000}"
+# launchctl submit 的 job 不一定繼承 submitting shell 的 env → 由 ops/_proxy.sh 補上
+# (環境變數 → plugin 的 .env, 2026-12-27)。
+. "$(dirname -- "${BASH_SOURCE[0]}")/_proxy.sh"
 unset CONTROL_PLANE_HTTP_PROXY
 
 RANGE="${1:-7d}"

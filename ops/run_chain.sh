@@ -32,9 +32,8 @@ mkdir -p "$RUNS"
 LOG="$RUNS/chain.log"
 JOB="com.mavis.sgchain"
 
-export JOBS_SCRAPER_PROXY="${JOBS_SCRAPER_PROXY:-http://127.0.0.1:12000}"
-export HTTPS_PROXY="${HTTPS_PROXY:-http://127.0.0.1:12000}"
-export HTTP_PROXY="${HTTP_PROXY:-http://127.0.0.1:12000}"
+# 外送 proxy 的解析集中在 ops/_proxy.sh (環境變數 → plugin 的 .env, 2026-12-27).
+. "$(dirname -- "${BASH_SOURCE[0]}")/_proxy.sh"
 unset CONTROL_PLANE_HTTP_PROXY
 
 log() { echo "[$(date '+%m-%d %H:%M:%S')] $*" >> "$LOG" 2>&1; }

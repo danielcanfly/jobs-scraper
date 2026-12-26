@@ -15,6 +15,7 @@
 # 30d 的預設 max pages 是 25 (21d/14d 是 30)。LinkedIn 塊 10/20/25,
 # JobStreet 塊 6/12/18/25。
 
+. "$(dirname -- "${BASH_SOURCE[0]}")/_proxy.sh"
 cd "${JOBS_SCRAPER_DIR:-${HOME}/.minimax/plugins/jobs-scraper}" || exit 1
 
 RANGE="${1:-30d}"

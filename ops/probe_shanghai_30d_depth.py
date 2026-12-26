@@ -18,7 +18,10 @@ sys.path.insert(0, PLUGIN)
 
 # Proxy for the scraper path only; CONTROL_PLANE_HTTP_PROXY must not leak in.
 os.environ.pop("CONTROL_PLANE_HTTP_PROXY", None)
-os.environ["JOBS_SCRAPER_PROXY"] = "http://127.0.0.1:12000"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _proxy import apply_proxy_env  # noqa: E402
+
+apply_proxy_env(PLUGIN)
 
 from curl_cffi import requests as cc_requests  # noqa: E402
 

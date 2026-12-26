@@ -15,6 +15,7 @@
 #
 # state file: 每行一個 "source:max-pages", supervisor 被重啟時從下一塊接續。
 
+. "$(dirname -- "${BASH_SOURCE[0]}")/_proxy.sh"
 cd "${JOBS_SCRAPER_DIR:-${HOME}/.minimax/plugins/jobs-scraper}" || exit 1
 
 RANGE="${1:-21d}"

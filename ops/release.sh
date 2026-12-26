@@ -21,7 +21,7 @@
 # 環境變數:
 #   JOBS_SCRAPER_DIR             plugin runtime (預設 ~/.minimax/plugins/jobs-scraper)
 #   JOBS_SCRAPER_WORKING_COPY    工作目錄 (預設 ~/.minimax-agent/projects/scrapling-test)
-#   JOBS_SCRAPER_PROXY           這台機器的本機 proxy (預設 http://127.0.0.1:12000)
+#   JOBS_SCRAPER_PROXY           這台機器的本機 proxy (未設時讀 <plugin>/.env)
 # ─────────────────────────────────────────────────────────────
 set -euo pipefail
 
@@ -51,9 +51,9 @@ PLUGIN_DIR="${JOBS_SCRAPER_DIR:-$HOME/.minimax/plugins/jobs-scraper}"
 WORKING_COPY="${JOBS_SCRAPER_WORKING_COPY:-$HOME/.minimax-agent/projects/scrapling-test}"
 
 # 這台機器的 GitHub 走本機 proxy (跟 ops/ 的 runner 同一個慣例)。
-export JOBS_SCRAPER_PROXY="${JOBS_SCRAPER_PROXY:-http://127.0.0.1:12000}"
-export HTTPS_PROXY="${HTTPS_PROXY:-$JOBS_SCRAPER_PROXY}"
-export HTTP_PROXY="${HTTP_PROXY:-$JOBS_SCRAPER_PROXY}"
+# 解析集中在 ops/_proxy.sh (環境變數 → plugin 的 .env, 2026-12-27)。
+# 只複製 release.sh 的樹 (例如 fresh-install 的驗收) 沒有這支 → 沒有 proxy 就是沒設。
+[ -f "$REPO_DIR/ops/_proxy.sh" ] && . "$REPO_DIR/ops/_proxy.sh" || true
 
 DRY_RUN=0
 for arg in "$@"; do

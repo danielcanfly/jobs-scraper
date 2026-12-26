@@ -27,6 +27,9 @@
 
 set -uo pipefail
 
+# 外送 proxy 的解析集中在 ops/_proxy.sh (環境變數 → plugin 的 .env, 2026-12-27).
+. "$(dirname -- "${BASH_SOURCE[0]}")/_proxy.sh"
+
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SELF_DIR/.." && pwd)"
 RUNTIME_DIR="${JOBS_SCRAPER_DIR:-$HOME/.minimax/plugins/jobs-scraper}"

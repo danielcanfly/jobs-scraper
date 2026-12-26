@@ -1,6 +1,7 @@
 #!/bin/bash
 # Detached JobStreet 30d SG run — detached via os.setsid() so the runtime
 # background-task watchdog (~60 min) cannot kill it mid-JD-fetch.
+. "$(dirname -- "${BASH_SOURCE[0]}")/_proxy.sh"
 cd "${JOBS_SCRAPER_DIR:-${HOME}/.minimax/plugins/jobs-scraper}" || exit 1
 
 URL=$(.venv/bin/python -c "import sg_product_jobs as M; print(M.SG_RAW_URL)")

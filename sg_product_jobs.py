@@ -14,7 +14,7 @@ back-compat 保留: JORA_BASE 常數、`build_e_formula("jora", ...)` 分支、
 Single source of truth: RULES.md (4 種 URL, MAX_PAGES, skip list, sheet 11 欄, dedup, visa)
 """
 
-__version__ = "1.8.14"  # 2026-12-26: MCP 爬蟲契約 — CLI 實作 --json-summary，印出 JOBS_SCRAPER_SUMMARY=
+__version__ = "1.8.15"  # 2026-12-27: ops 腳本不再硬編碼 proxy 埠 — 改讀 plugin 的 .env
 
 # 原始 module 註解保留:
 # LinkedIn Guest API — 新加坡 Product 系列職缺

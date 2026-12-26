@@ -36,11 +36,9 @@ URL="https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit?gid=${CHINA_GID}#gi
 cd "$PLUGIN" || exit 1
 
 # 這台機: LinkedIn Guest API 直連回 451, Google Sheets API 直連會 timeout,
-# 兩邊都要走本地 proxy (127.0.0.1:12000)。
-# .env 裡本來就有這三個值, 但 launchctl 起的行程若哪天換了 env 就不會有 → 這裡顯式補上。
-export JOBS_SCRAPER_PROXY="${JOBS_SCRAPER_PROXY:-http://127.0.0.1:12000}"
-export HTTPS_PROXY="${HTTPS_PROXY:-http://127.0.0.1:12000}"
-export HTTP_PROXY="${HTTP_PROXY:-http://127.0.0.1:12000}"
+# 兩邊都要走本地 proxy。
+# 解析集中在 ops/_proxy.sh (環境變數 → plugin 的 .env, 2026-12-27)。
+. "$(dirname -- "${BASH_SOURCE[0]}")/_proxy.sh"
 unset CONTROL_PLANE_HTTP_PROXY
 
 log() { echo "[$(date '+%m-%d %H:%M:%S')] $*" >> "$LOG" 2>&1; }
