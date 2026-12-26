@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.8.14 — 2026-12-26
+
+The MCP crawl asked the engine for something the engine had never been asked to produce, and the engine answered the only way it could: it refused.
+
+Fixed
+
+- **The MCP service layer asked for a summary the CLI never learned to print.** `jobs_scraper/mcp_services/crawl.py` builds the CLI invocation and appends `--json-summary` to it — in the crawl path and in the sheet-sync path alike — and then reads the answer back through `runtime_core.parse_machine_summary`, which looks for a line beginning `JOBS_SCRAPER_SUMMARY=`. The CLI had no such flag: `sg_product_jobs.py` never declared it, `git log -S"json-summary" -- sg_product_jobs.py` finds nothing, and no code path in the repository printed the prefix. The contract had a reader and no writer, so every MCP `crawl_jobs` and every MCP `sync_jobs_to_sheet` ended the same way — argparse rejected the unknown argument, the process exited 2, and the tool answered `SCRAPER_EXIT_NONZERO` with `error: unrecognized arguments: --json-summary`. The engine, the four source adapters, the health check and the CLI itself were all fine: the same crawl run without the flag went through and wrote its results file. The broken half was the half the MCP entrypoints reach, so the tool that was supposed to be the easy way in was the one that could not run at all.
+- **The engine now speaks the summary contract.** `sg_product_jobs.py` accepts `--json-summary` and prints one `JOBS_SCRAPER_SUMMARY={...}` line after the results file is written and the sheet write has been attempted. It carries `output_file`, `jobs_found`, `jobs_enriched`, `jobs_failed`, `written`, `skipped_dup` and `skipped_no_jd` — the key names `crawl.py` and `sheet_sync_payload` already read, so the consumer did not change; only the producer arrived. `written`, `skipped_dup` and `skipped_no_jd` come from the same `push_to_sheet` stats the CLI already prints, so the MCP result and the CLI output cannot disagree about what a sync did. The summary is opt-in: a run without the flag prints exactly what it printed before, and the sheet write path is untouched.
+- **A run that could not read its whole list still reports what it collected.** The summary is printed before the non-zero exit that a partial JobStreet list triggers, so a caller that asked for a machine-readable answer gets one even when the exit code says the range needs another pass: the counts describe what was collected, and the exit code still says the list was incomplete.
+
+`tests/test_json_summary_contract_v1814.py` pins the contract from both sides — the CLI's own parser accepts the arguments the service layer builds for it, and the summary it prints carries every key the payloads read. A rename on either side has to be made in the test as well.
+
+Frozen-blob movement: none. The summary is a CLI output contract, and no frozen blob changed, so the v1.3.0 equivalence freeze stays where it is.
+
 ## v1.8.13 — 2026-12-16
 
 A source that had never blocked anything was reported as blocked, and two ranges were skipped for it.

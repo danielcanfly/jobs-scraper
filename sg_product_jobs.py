@@ -14,7 +14,7 @@ back-compat 保留: JORA_BASE 常數、`build_e_formula("jora", ...)` 分支、
 Single source of truth: RULES.md (4 種 URL, MAX_PAGES, skip list, sheet 11 欄, dedup, visa)
 """
 
-__version__ = "1.8.13"  # 2026-12-16: 來源健康檢查 (health.py) — 一次 challenge 不再被讀成封鎖
+__version__ = "1.8.14"  # 2026-12-26: MCP 爬蟲契約 — CLI 實作 --json-summary，印出 JOBS_SCRAPER_SUMMARY=
 
 # 原始 module 註解保留:
 # LinkedIn Guest API — 新加坡 Product 系列職缺
@@ -3110,6 +3110,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help=f"寫入 Sheet 的 Source 欄位值 (default: {DEFAULT_SHEET_SOURCE})",
     )
     ap.add_argument("--dry-run-sheet", action="store_true", help="跟 --to-sheet 一起用，只印將寫入什麼、不真的寫")
+    ap.add_argument(
+        "--json-summary",
+        action="store_true",
+        help="在 stdout 最後一行印出機器可讀摘要 (JOBS_SCRAPER_SUMMARY=...), 給 MCP service layer 解析",
+    )
     return ap
 
 
@@ -3336,6 +3341,7 @@ def main():
         print(f"     seen file: {seen_path} ({total} 筆累計)")
 
     # 4) 寫到 Google Sheet (可選)
+    sheet_stats = {}
     if args.to_sheet:
         if not args.with_jd:
             print("\n⚠️  --to-sheet 需要 --with-jd 才能填 JD 內容 (column H)")
@@ -3353,7 +3359,22 @@ def main():
             )
             print(f"\n  結果: {sheet_stats}")
 
-    # 5) list 抓取失敗 → non-zero 收尾 (2026-12-01 假成功修正)
+    # 5) 機器可讀摘要 (MCP service layer 的 parse_machine_summary 解析這一行)
+    #    v1.8.14 fix: CLI 從來沒有實作 --json-summary, 但 crawl.py 每次呼叫都帶這個參數
+    #    → MCP 的 crawl_jobs / sync_jobs_to_sheet 必定 exit 2 失敗。
+    if args.json_summary:
+        _summary = {
+            "output_file": str(out.resolve()),
+            "jobs_found": len(jobs),
+            "jobs_enriched": (stats["cached"] + stats["fetched"]) if stats else 0,
+            "jobs_failed": (stats["failed"]) if stats else 0,
+            "written": int(sheet_stats.get("written", 0)),
+            "skipped_dup": int(sheet_stats.get("skipped_dup", 0)),
+            "skipped_no_jd": int(sheet_stats.get("skipped_no_jd", 0)),
+        }
+        print("JOBS_SCRAPER_SUMMARY=" + json.dumps(_summary, ensure_ascii=False), flush=True)
+
+    # 6) list 抓取失敗 → non-zero 收尾 (2026-12-01 假成功修正)
     #    supervisor 的切塊計畫靠 exit code 分辨「這塊 pool 到底」跟「這塊沒抓到」:
     #    exit 0 + 「無資料，結束」= pool 到底 (可以標記完成); 非 0 = 缺口, 會重試。
     if list_crawl_error is not None:
